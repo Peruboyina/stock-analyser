@@ -13,10 +13,13 @@ import {
 import { Link } from 'react-router-dom'
 import { API_BASE_URL } from '../api'
 import MarketLoader from '../MarketLoader'
+import MarketAnnouncementGrid from '../MarketAnnouncementGrid'
+import { groupAnnouncementsByStock, prioritizeAnnouncements } from '../marketAnnouncementUtils'
 import { formatPrice, formatVolume, priceChangeClass, useMarketQuotes } from '../marketQuotes'
 
 const STOCKS_PER_PAGE = 30
 const MARKET_REFRESH_INTERVAL_MS = 60000
+const DASHBOARD_ANNOUNCEMENT_COUNT = 20
 const WATCHLIST_KEY = 'stock-intelligence-watchlist'
 
 const formatPercent = (value) => {
@@ -105,7 +108,6 @@ const Dashboard = () => {
   const [loserSearch, setLoserSearch] = useState('')
   const [orderSearch, setOrderSearch] = useState('')
   const [announcementSearch, setAnnouncementSearch] = useState('')
-  const [announcementLimit, setAnnouncementLimit] = useState(30)
   const [holdingsSearch, setHoldingsSearch] = useState('')
   const [nseDealLimit, setNseDealLimit] = useState(12)
   const [watchlist, setWatchlist] = useState(readWatchlist)
@@ -180,6 +182,11 @@ const Dashboard = () => {
       matchesQuery(announcementSearch, item.company, item.symbol, item.headline, item.summary, item.details)
     ),
     [announcementFeed, announcementSearch]
+  )
+
+  const orderedAnnouncements = useMemo(
+    () => prioritizeAnnouncements(groupAnnouncementsByStock(filteredAnnouncements), watchlist),
+    [filteredAnnouncements, watchlist]
   )
 
   const fiiActivity = useMemo(
@@ -450,10 +457,7 @@ const Dashboard = () => {
                 type="search"
                 placeholder="Search company announcements"
                 value={announcementSearch}
-                onChange={(event) => {
-                  setAnnouncementSearch(event.target.value)
-                  setAnnouncementLimit(30)
-                }}
+                onChange={(event) => setAnnouncementSearch(event.target.value)}
                 className="w-full rounded-lg border border-gray-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
               />
             </label>
@@ -479,72 +483,23 @@ const Dashboard = () => {
           </p>
         ) : (
           <>
-            <div className="divide-y divide-gray-100">
-              {filteredAnnouncements.slice(0, announcementLimit).map((item) => (
-                <article key={`${item.symbol}-${item.publishedAt}-${item.headline}`} className="p-5">
-                  <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {item.symbol ? (
-                          <Link to={`/research/${item.symbol}`} className="text-base font-bold text-gray-900 hover:text-blue-700">
-                            {item.company}
-                          </Link>
-                        ) : (
-                          <span className="text-base font-bold text-gray-900">{item.company}</span>
-                        )}
-                        {item.symbol && (
-                          <span className="rounded bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-600">
-                            {item.symbol.replace(/\.NS$/, '')}
-                          </span>
-                        )}
-                        {item.orderRelated && (
-                          <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800">
-                            Order / contract
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-2 text-sm font-semibold text-gray-800">{item.headline}</p>
-                      <p className="mt-2 text-sm leading-6 text-gray-600">
-                        {item.orderRelated ? `Order brief: ${item.orderBrief}` : item.summary}
-                      </p>
-                      {item.orderRelated && (
-                        <p className="mt-3 text-sm font-semibold text-gray-700">
-                          Order value: {item.orderValue || 'Not stated in the filing'}
-                        </p>
-                      )}
-                      {item.details && item.details !== item.summary && (
-                        <details className="mt-3 text-sm text-gray-500">
-                          <summary className="cursor-pointer font-semibold text-blue-700">Read filing details</summary>
-                          <p className="mt-2 leading-6">{item.details}</p>
-                        </details>
-                      )}
-                      <p className="mt-3 text-xs text-gray-400">
-                        NSE disclosure · {formatMarketDateTime(item.publishedAt)} IST
-                      </p>
-                    </div>
-                    {item.attachmentUrl && (
-                      <a
-                        href={item.attachmentUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-blue-700 hover:text-blue-900"
-                      >
-                        View filing <ExternalLink size={15} />
-                      </a>
-                    )}
-                  </div>
-                </article>
-              ))}
+            <div className="p-4 sm:p-5">
+              <MarketAnnouncementGrid
+                items={orderedAnnouncements.slice(0, DASHBOARD_ANNOUNCEMENT_COUNT)}
+                watchlist={watchlist}
+                sourceUrl={announcementFeed?.sourceUrl}
+              />
             </div>
-            {filteredAnnouncements.length > announcementLimit && (
+            {orderedAnnouncements.length > DASHBOARD_ANNOUNCEMENT_COUNT && (
               <div className="border-t border-gray-100 p-4 text-center">
-                <button
-                  type="button"
-                  onClick={() => setAnnouncementLimit((limit) => limit + 30)}
-                  className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50"
+                <Link
+                  to={announcementSearch
+                    ? `/announcements?search=${encodeURIComponent(announcementSearch)}`
+                    : '/announcements'}
+                  className="inline-flex min-h-10 items-center justify-center rounded-lg bg-blue-700 px-5 py-2 text-sm font-bold text-white transition hover:bg-blue-800"
                 >
-                  Load more announcements ({filteredAnnouncements.length - announcementLimit} remaining)
-                </button>
+                  More stocks ({orderedAnnouncements.length - DASHBOARD_ANNOUNCEMENT_COUNT} more)
+                </Link>
               </div>
             )}
           </>

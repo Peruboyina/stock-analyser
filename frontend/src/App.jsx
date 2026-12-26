@@ -18,6 +18,7 @@ import MarketLoader from './MarketLoader'
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const StockResearch = lazy(() => import('./pages/StockResearch'))
 const Watchlist = lazy(() => import('./pages/Watchlist'))
+const MarketAnnouncements = lazy(() => import('./pages/MarketAnnouncements'))
 const Scanner = lazy(() => import('./pages/Scanner'))
 const MarketNews = lazy(() => import('./pages/MarketNews'))
 const AskMe = lazy(() => import('./pages/AskMe'))
@@ -191,6 +192,7 @@ const AppShell = () => {
               <Route path="/research" element={<StockResearch theme={theme} />} />
               <Route path="/research/:symbol" element={<StockResearch theme={theme} />} />
               <Route path="/watchlist" element={<Watchlist />} />
+              <Route path="/announcements" element={<MarketAnnouncements />} />
               <Route path="/scanner" element={<Scanner />} />
               <Route path="/ask" element={<AskMe />} />
               <Route path="/news" element={<MarketNews />} />
