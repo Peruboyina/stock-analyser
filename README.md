@@ -1,1 +1,21 @@
 # stock-analyser
+
+## Deploy the API and frontend
+
+The frontend is deployed to Vercel and the FastAPI backend must be hosted at a
+public HTTPS URL so phones and laptops can both reach it.
+
+1. In Render, create a Blueprint from this repository and deploy the service
+   defined in `render.yaml`. Copy its public service URL after deployment.
+2. In the Vercel project, keep the Root Directory set to `frontend`. Add
+   `VITE_API_URL` under **Settings → Environment Variables**, using the Render
+   service URL without an `/api` suffix (for example,
+   `https://stock-intelligence-api.onrender.com`). Set it for Preview and
+   Production, then redeploy the frontend.
+3. If the Ask Me feature needs to use OpenAI, add `OPENAI_API_KEY` as a secret
+   environment variable in Render. Do not commit the key.
+
+Do not set `VITE_API_URL` to `localhost`: on a phone, `localhost` refers to the
+phone itself. Vercel builds fail if the API URL is missing, not HTTPS, or points
+to localhost. Local Vite development continues to use `http://localhost:8000`
+when `VITE_API_URL` is not set.
