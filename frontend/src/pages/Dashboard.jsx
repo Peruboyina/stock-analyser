@@ -3,6 +3,7 @@ import axios from 'axios'
 import {
   ArrowDownRight,
   ArrowUpRight,
+  BookmarkPlus,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -16,6 +17,7 @@ import { formatPrice, formatVolume, priceChangeClass, useMarketQuotes } from '..
 
 const STOCKS_PER_PAGE = 30
 const MARKET_REFRESH_INTERVAL_MS = 60000
+const WATCHLIST_KEY = 'stock-intelligence-watchlist'
 
 const formatPercent = (value) => {
   const change = Number(value)
@@ -36,6 +38,43 @@ const formatQuarter = (value) => {
     : new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric' }).format(date)
 }
 
+const formatMarketDateTime = (value) => {
+  if (!value) return 'Time not provided'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime())
+    ? value
+    : new Intl.DateTimeFormat('en-IN', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: 'Asia/Kolkata',
+      }).format(date)
+}
+
+const formatMarketDate = (value) => {
+  if (!value) return 'Date not provided'
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? new Date(`${value}T00:00:00+05:30`)
+    : new Date(value)
+  return Number.isNaN(date.getTime())
+    ? value
+    : new Intl.DateTimeFormat('en-IN', {
+        dateStyle: 'medium',
+        timeZone: 'Asia/Kolkata',
+      }).format(date)
+}
+
+const readWatchlist = () => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(WATCHLIST_KEY) || '[]')
+    return Array.isArray(saved)
+      ? [...new Set(saved.filter((symbol) => typeof symbol === 'string'))]
+      : []
+  } catch (error) {
+    console.error('Unable to read the watchlist from local storage.', error)
+    return []
+  }
+}
+
 const matchesQuery = (query, ...values) => {
   const normalizedQuery = query.trim().toLowerCase()
   return !normalizedQuery || values.some((value) => String(value || '').toLowerCase().includes(normalizedQuery))
@@ -54,6 +93,9 @@ const Dashboard = () => {
   const [orderFeed, setOrderFeed] = useState(null)
   const [ordersLoading, setOrdersLoading] = useState(true)
   const [ordersError, setOrdersError] = useState('')
+  const [announcementFeed, setAnnouncementFeed] = useState(null)
+  const [announcementsLoading, setAnnouncementsLoading] = useState(true)
+  const [announcementsError, setAnnouncementsError] = useState('')
   const [holdings, setHoldings] = useState(null)
   const [holdingsLoading, setHoldingsLoading] = useState(true)
   const [holdingsError, setHoldingsError] = useState('')
@@ -62,7 +104,12 @@ const Dashboard = () => {
   const [gainerSearch, setGainerSearch] = useState('')
   const [loserSearch, setLoserSearch] = useState('')
   const [orderSearch, setOrderSearch] = useState('')
+  const [announcementSearch, setAnnouncementSearch] = useState('')
+  const [announcementLimit, setAnnouncementLimit] = useState(30)
   const [holdingsSearch, setHoldingsSearch] = useState('')
+  const [nseDealLimit, setNseDealLimit] = useState(12)
+  const [watchlist, setWatchlist] = useState(readWatchlist)
+  const [watchlistError, setWatchlistError] = useState('')
   const [sectorSearch, setSectorSearch] = useState('')
   const [stockSearch, setStockSearch] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
@@ -95,6 +142,7 @@ const Dashboard = () => {
     load('/api/market/intraday', setMarket, setMarketError, setMarketLoading)
     load('/api/market/indices', (data) => setIndices(data.indices || []), setIndicesError, setIndicesLoading)
     load('/api/market/orders', setOrderFeed, setOrdersError, setOrdersLoading)
+    load('/api/market/announcements', setAnnouncementFeed, setAnnouncementsError, setAnnouncementsLoading)
     load('/api/market/institutional-holdings', setHoldings, setHoldingsError, setHoldingsLoading)
     load('/api/market/sectors', setSectorData, setSectorsError)
 
@@ -107,6 +155,7 @@ const Dashboard = () => {
       refreshCount += 1
       if (refreshCount % 5 === 0) {
         load('/api/market/orders', setOrderFeed, setOrdersError)
+        load('/api/market/announcements', setAnnouncementFeed, setAnnouncementsError)
       }
     }, MARKET_REFRESH_INTERVAL_MS)
 
@@ -124,6 +173,34 @@ const Dashboard = () => {
   const stockNames = useMemo(
     () => new Map(stocks.map((stock) => [stock.symbol, stock.name])),
     [stocks]
+  )
+
+  const filteredAnnouncements = useMemo(
+    () => (announcementFeed?.items || []).filter((item) =>
+      matchesQuery(announcementSearch, item.company, item.symbol, item.headline, item.summary, item.details)
+    ),
+    [announcementFeed, announcementSearch]
+  )
+
+  const fiiActivity = useMemo(
+    () => (holdings?.fiiBuying || [])
+      .filter((item) => matchesQuery(holdingsSearch, item.company, item.symbol))
+      .sort((left, right) => Math.abs(right.changePercentagePoints) - Math.abs(left.changePercentagePoints)),
+    [holdings, holdingsSearch]
+  )
+
+  const diiActivity = useMemo(
+    () => (holdings?.diiBuying || [])
+      .filter((item) => matchesQuery(holdingsSearch, item.company, item.symbol))
+      .sort((left, right) => Math.abs(right.changePercentagePoints) - Math.abs(left.changePercentagePoints)),
+    [holdings, holdingsSearch]
+  )
+
+  const nseDealItems = useMemo(
+    () => (holdings?.nseDeals?.items || []).filter((item) =>
+      matchesQuery(holdingsSearch, item.company, item.symbol, item.clientName, item.side, item.dealType)
+    ),
+    [holdings, holdingsSearch]
   )
 
   const filteredStocks = useMemo(() => {
@@ -155,14 +232,30 @@ const Dashboard = () => {
     setMarketLoading(true)
     setIndicesLoading(true)
     setOrdersLoading(true)
+    setAnnouncementsLoading(true)
     setHoldingsLoading(true)
     setStocksError('')
     setMarketError('')
     setIndicesError('')
     setOrdersError('')
+    setAnnouncementsError('')
     setHoldingsError('')
     setSectorsError('')
     setRefreshKey((key) => key + 1)
+  }
+
+  const addToWatchlist = (symbol) => {
+    if (watchlist.includes(symbol)) return
+    const nextWatchlist = [symbol, ...watchlist]
+    try {
+      localStorage.setItem(WATCHLIST_KEY, JSON.stringify(nextWatchlist))
+    } catch (error) {
+      console.error('Unable to save the watchlist.', error)
+      setWatchlistError('Unable to save this stock to your watchlist on this device.')
+      return
+    }
+    setWatchlist(nextWatchlist)
+    setWatchlistError('')
   }
 
   const renderMovers = (title, items, direction, search, setSearch) => {
@@ -191,6 +284,7 @@ const Dashboard = () => {
           </label>
         </div>
         <p className="mb-4 text-xs font-medium text-gray-400">NSE · Intraday</p>
+        {watchlistError && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{watchlistError}</p>}
         {marketLoading ? (
           <MarketLoader compact label="Loading NSE market data…" />
         ) : marketError ? (
@@ -208,23 +302,33 @@ const Dashboard = () => {
                   const code = item.symbol.replace(/\.NS$/, '')
                   const change = Number(item.changePercent)
                   return (
-                    <Link
+                    <article
                       key={item.symbol}
-                      to={`/research/${item.symbol}`}
                       className="w-60 shrink-0 rounded-xl border border-gray-100 bg-gray-50 p-4 transition hover:border-blue-200 hover:bg-blue-50"
                     >
-                      <p className="truncate text-sm font-semibold text-gray-900">
-                        {stockNames.get(item.symbol) || code}
-                      </p>
-                      <p className="mt-1 text-xs text-gray-500">{code}</p>
-                      <div className="mt-3 flex items-end justify-between gap-3">
-                        <span className="text-sm font-bold text-gray-900">{formatPrice(item.price)}</span>
-                        <span className={`text-sm font-bold ${change >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                          {formatPercent(change)}
-                        </span>
-                      </div>
-                      <p className="mt-2 text-xs text-gray-500">Volume {formatVolume(item.volume)}</p>
-                    </Link>
+                      <Link to={`/research/${item.symbol}`} className="block">
+                        <p className="truncate text-sm font-semibold text-gray-900">
+                          {stockNames.get(item.symbol) || code}
+                        </p>
+                        <p className="mt-1 text-xs text-gray-500">{code}</p>
+                        <div className="mt-3 flex items-end justify-between gap-3">
+                          <span className="text-sm font-bold text-gray-900">{formatPrice(item.price)}</span>
+                          <span className={`text-sm font-bold ${change >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                            {formatPercent(change)}
+                          </span>
+                        </div>
+                        <p className="mt-2 text-xs text-gray-500">Volume {formatVolume(item.volume)}</p>
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => addToWatchlist(item.symbol)}
+                        disabled={watchlist.includes(item.symbol)}
+                        className="mt-3 inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-blue-50 px-2 py-2 text-xs font-bold text-blue-700 transition hover:bg-blue-100 disabled:cursor-default disabled:bg-emerald-50 disabled:text-emerald-700"
+                      >
+                        <BookmarkPlus size={14} />
+                        {watchlist.includes(item.symbol) ? 'In watchlist' : 'Add to watchlist'}
+                      </button>
+                    </article>
                   )
                 })}
               </div>
@@ -235,14 +339,6 @@ const Dashboard = () => {
     )
   }
 
-  const fiiBuying = (holdings?.fiiBuying || []).filter((item) =>
-    item.changePercentagePoints > 0 &&
-    matchesQuery(holdingsSearch, item.company, item.symbol)
-  )
-  const diiBuying = (holdings?.diiBuying || []).filter((item) =>
-    item.changePercentagePoints > 0 &&
-    matchesQuery(holdingsSearch, item.company, item.symbol)
-  )
   const visibleSectors = Object.entries(sectorData?.sectors || {}).filter(([sector, constituents]) =>
     matchesQuery(sectorSearch, sector, ...constituents.flatMap((stock) => [stock.name, stock.symbol]))
   )
@@ -329,6 +425,131 @@ const Dashboard = () => {
       {renderMovers('Top Gainers', market?.gainers, 'up', gainerSearch, setGainerSearch)}
       {renderMovers('Top Losers', market?.losers, 'down', loserSearch, setLoserSearch)}
       {market?.asOf && <p className="-mt-5 text-right text-xs text-gray-400">NSE market snapshot: {market.asOf}</p>}
+
+      <section className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
+        <div className="flex flex-col justify-between gap-4 border-b border-gray-100 p-5 sm:flex-row sm:items-center">
+          <div>
+            <div className="flex flex-wrap items-center gap-3">
+              <h2 className="text-xl font-bold text-gray-900">Market announcements since close</h2>
+              {announcementFeed && (
+                <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
+                  {announcementFeed.count} updates
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-sm text-gray-500">
+              {announcementFeed
+                ? `${formatMarketDateTime(announcementFeed.windowStart)}–${formatMarketDateTime(announcementFeed.windowEnd)} IST · includes weekends and exchange holidays`
+                : 'NSE corporate filings from the previous market close, including closed days and holidays.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="relative block w-full sm:w-64">
+              <Search className="absolute left-3 top-2.5 text-gray-400" size={17} />
+              <input
+                type="search"
+                placeholder="Search company announcements"
+                value={announcementSearch}
+                onChange={(event) => {
+                  setAnnouncementSearch(event.target.value)
+                  setAnnouncementLimit(30)
+                }}
+                className="w-full rounded-lg border border-gray-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+              />
+            </label>
+            <a
+              href={announcementFeed?.sourceUrl || 'https://www.nseindia.com/companies-listing/corporate-filings-announcements'}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-700 hover:text-blue-900"
+            >
+              NSE filings <ExternalLink size={15} />
+            </a>
+          </div>
+        </div>
+        {announcementsLoading ? (
+          <MarketLoader compact label="Loading announcements since the previous market close…" />
+        ) : announcementsError ? (
+          <p role="alert" className="m-5 rounded-lg bg-red-50 p-4 text-sm text-red-700">{announcementsError}</p>
+        ) : filteredAnnouncements.length === 0 ? (
+          <p className="p-8 text-center text-sm text-gray-500">
+            {announcementSearch
+              ? 'No announcements match that search.'
+              : 'No NSE corporate announcements were published during this period.'}
+          </p>
+        ) : (
+          <>
+            <div className="divide-y divide-gray-100">
+              {filteredAnnouncements.slice(0, announcementLimit).map((item) => (
+                <article key={`${item.symbol}-${item.publishedAt}-${item.headline}`} className="p-5">
+                  <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {item.symbol ? (
+                          <Link to={`/research/${item.symbol}`} className="text-base font-bold text-gray-900 hover:text-blue-700">
+                            {item.company}
+                          </Link>
+                        ) : (
+                          <span className="text-base font-bold text-gray-900">{item.company}</span>
+                        )}
+                        {item.symbol && (
+                          <span className="rounded bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-600">
+                            {item.symbol.replace(/\.NS$/, '')}
+                          </span>
+                        )}
+                        {item.orderRelated && (
+                          <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800">
+                            Order / contract
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-2 text-sm font-semibold text-gray-800">{item.headline}</p>
+                      <p className="mt-2 text-sm leading-6 text-gray-600">
+                        {item.orderRelated ? `Order brief: ${item.orderBrief}` : item.summary}
+                      </p>
+                      {item.orderRelated && (
+                        <p className="mt-3 text-sm font-semibold text-gray-700">
+                          Order value: {item.orderValue || 'Not stated in the filing'}
+                        </p>
+                      )}
+                      {item.details && item.details !== item.summary && (
+                        <details className="mt-3 text-sm text-gray-500">
+                          <summary className="cursor-pointer font-semibold text-blue-700">Read filing details</summary>
+                          <p className="mt-2 leading-6">{item.details}</p>
+                        </details>
+                      )}
+                      <p className="mt-3 text-xs text-gray-400">
+                        NSE disclosure · {formatMarketDateTime(item.publishedAt)} IST
+                      </p>
+                    </div>
+                    {item.attachmentUrl && (
+                      <a
+                        href={item.attachmentUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-blue-700 hover:text-blue-900"
+                      >
+                        View filing <ExternalLink size={15} />
+                      </a>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+            {filteredAnnouncements.length > announcementLimit && (
+              <div className="border-t border-gray-100 p-4 text-center">
+                <button
+                  type="button"
+                  onClick={() => setAnnouncementLimit((limit) => limit + 30)}
+                  className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50"
+                >
+                  Load more announcements ({filteredAnnouncements.length - announcementLimit} remaining)
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </section>
 
       <section className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
         <div className="flex flex-col justify-between gap-4 border-b border-gray-100 p-5 sm:flex-row sm:items-center">
@@ -444,7 +665,7 @@ const Dashboard = () => {
           <div>
             <h2 className="text-xl font-bold text-gray-900">FII & DII activity</h2>
             <p className="mt-1 text-sm text-gray-500">
-              Quarterly changes in disclosed ownership among tracked stocks, ranked by the largest increases in percentage points.
+              Quarterly shareholding changes plus publicly disclosed NSE bulk/block deals. NSE does not publish a complete per-stock FII/DII trade ledger.
             </p>
           </div>
           <label className="relative block w-full md:w-64">
@@ -465,18 +686,94 @@ const Dashboard = () => {
         ) : (
           <>
             <p className="mb-4 text-xs text-gray-500">
-              Source: {holdings.source}. Latest available quarter: {formatQuarter(holdings.asOf)}.
-              These are ownership changes, not same-day trades or a full-market ranking.
+              Quarterly source: {holdings.source}. Latest available quarter: {formatQuarter(holdings.asOf)}.
+              Quarterly ownership changes are percentages, not traded share quantities.
             </p>
+            <div className="mb-5 rounded-xl border border-gray-100 p-4">
+              <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
+                <div>
+                  <h3 className="font-bold text-gray-900">NSE disclosed bulk/block deals</h3>
+                  <p className="mt-1 text-xs leading-5 text-gray-500">
+                    Client, buy/sell side, quantity, and trade date are shown when disclosed. The exchange does not classify each client as FII or DII, these are not all institutional trades, and trade time may not be provided.
+                  </p>
+                </div>
+                {holdings.nseDeals?.asOf && (
+                  <span className="shrink-0 text-xs text-gray-400">
+                    Report date: {formatMarketDate(holdings.nseDeals.asOf)}
+                  </span>
+                )}
+              </div>
+              {!holdings.nseDeals?.available ? (
+                <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                  {holdings.nseDeals?.message || 'NSE deal disclosures are unavailable.'}
+                </p>
+              ) : nseDealItems.length === 0 ? (
+                <p className="mt-3 py-4 text-sm text-gray-500">
+                  No disclosed deals match this search in the latest NSE report.
+                </p>
+              ) : (
+                <>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {nseDealItems.slice(0, nseDealLimit).map((deal) => (
+                      <article key={`${deal.dealType}-${deal.symbol}-${deal.clientName}-${deal.side}-${deal.tradeDate}`} className="rounded-xl border border-gray-100 bg-gray-50 p-4">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <Link to={`/research/${deal.symbol}`} className="block truncate font-bold text-gray-900 hover:text-blue-700">
+                              {deal.company}
+                            </Link>
+                            <p className="text-xs text-gray-500">{deal.symbol.replace(/\.NS$/, '')} · {deal.dealType}</p>
+                          </div>
+                          <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${
+                            deal.side === 'BUY' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'
+                          }`}>
+                            {deal.side}
+                          </span>
+                        </div>
+                        <p className="mt-3 truncate text-sm font-semibold text-gray-700" title={deal.clientName}>
+                          Client: {deal.clientName}
+                        </p>
+                        <div className="mt-2 space-y-1 text-xs text-gray-500">
+                          <p>Quantity: {Number(deal.quantity).toLocaleString('en-IN')} shares</p>
+                          <p>Reported average price: {deal.price !== null ? formatPrice(deal.price) : 'Not provided'}</p>
+                          <p>Calculated value: {deal.tradeValue !== null ? formatPrice(deal.tradeValue) : 'Unavailable'}</p>
+                          <p>
+                            Trade date: {formatMarketDate(deal.tradeDate)}
+                            {deal.tradeTime ? ` · ${deal.tradeTime} IST` : ' · Time not provided by NSE'}
+                          </p>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                  {nseDealItems.length > nseDealLimit && (
+                    <div className="mt-3 text-center">
+                      <button
+                        type="button"
+                        onClick={() => setNseDealLimit((limit) => limit + 12)}
+                        className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50"
+                      >
+                        Show more deals ({nseDealItems.length - nseDealLimit} remaining)
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+              <p className="mt-3 text-xs text-gray-400">
+                {holdings.nseDeals?.message}
+                {' '}
+                <a href={holdings.nseDeals?.sourceUrl} target="_blank" rel="noreferrer" className="font-semibold text-blue-700 hover:text-blue-900">
+                  NSE deal report <ExternalLink size={12} className="inline" />
+                </a>
+              </p>
+            </div>
             <div className="grid gap-5 lg:grid-cols-2">
               {[
-                { label: 'FII ownership increases', items: fiiBuying },
-                { label: 'DII ownership increases', items: diiBuying },
+                { label: 'Quarterly FII ownership changes', items: fiiActivity },
+                { label: 'Quarterly DII ownership changes', items: diiActivity },
               ].map(({ label, items }) => (
                 <div key={label} className="rounded-xl border border-gray-100 p-4">
                   <h3 className="mb-3 font-bold text-gray-900">{label} · tracked stocks</h3>
                   {items.length === 0 ? (
-                    <p className="py-5 text-sm text-gray-500">No positive quarterly holding changes match this search.</p>
+                    <p className="py-5 text-sm text-gray-500">No quarterly ownership changes match this search.</p>
                   ) : (
                     <div className="divide-y divide-gray-100">
                       {items.slice(0, 6).map((item) => (
@@ -492,8 +789,10 @@ const Dashboard = () => {
                             </span>
                           </span>
                           <span className="shrink-0 text-right">
-                            <span className="block font-bold text-green-700">
-                              +{item.changePercentagePoints.toFixed(2)} pp
+                            <span className={`block font-bold ${
+                              item.changePercentagePoints >= 0 ? 'text-green-700' : 'text-red-700'
+                            }`}>
+                              {item.changePercentagePoints > 0 ? '+' : ''}{item.changePercentagePoints.toFixed(2)} pp
                             </span>
                             <span className="text-xs text-gray-500">{item.holdingPercent.toFixed(2)}% held</span>
                           </span>

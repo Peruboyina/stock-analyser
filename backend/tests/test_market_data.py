@@ -1,11 +1,68 @@
 import unittest
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from unittest.mock import Mock, patch
 
 from app import main
 
 
 class MarketDataTests(unittest.TestCase):
+    def test_announcement_window_covers_weekend_and_exchange_holiday(self):
+        now = datetime(2026, 1, 27, 8, 0, tzinfo=main.INDIA_TIMEZONE)
+        holidays = {date(2026, 1, 26)}
+
+        window_start, window_end = main._market_announcement_window(now, holidays)
+
+        self.assertEqual(window_start, datetime(2026, 1, 23, 15, 30, tzinfo=main.INDIA_TIMEZONE))
+        self.assertEqual(window_end, now)
+
+    def test_announcement_format_includes_order_details_and_excludes_out_of_window(self):
+        window_start = datetime(2026, 1, 23, 15, 30, tzinfo=main.INDIA_TIMEZONE)
+        window_end = datetime(2026, 1, 26, 9, 15, tzinfo=main.INDIA_TIMEZONE)
+        announcement = {
+            "symbol": "TESTCO",
+            "sm_name": "Test Company",
+            "exchdisstime": "24-Jan-2026 10:15:00",
+            "desc": "Received a work order worth Rs. 25 crore",
+            "attchmntText": "Order execution over six months.",
+            "attchmntFile": "https://example.com/filing.pdf",
+        }
+
+        formatted = main._format_market_announcement(announcement, window_start, window_end)
+        outside_window = main._format_market_announcement(
+            {**announcement, "exchdisstime": "26-Jan-2026 10:15:00"},
+            window_start,
+            window_end,
+        )
+
+        self.assertIsNotNone(formatted)
+        self.assertEqual(formatted["symbol"], "TESTCO.NS")
+        self.assertEqual(formatted["publishedAt"], "2026-01-24T10:15:00+05:30")
+        self.assertTrue(formatted["orderRelated"])
+        self.assertEqual(formatted["orderValue"], "₹25 crore")
+        self.assertEqual(formatted["attachmentUrl"], "https://example.com/filing.pdf")
+        self.assertIsNone(outside_window)
+
+    def test_nse_deals_normalize_side_quantity_value_and_missing_time(self):
+        deals = main._normalize_nse_disclosed_deals({
+            "BULK_DEALS_DATA": [{
+                "symbol": "TESTCO",
+                "name": "Test Company",
+                "clientName": "Example Fund",
+                "buySell": "BUY",
+                "qty": "1250",
+                "watp": "80.5",
+                "date": "24-Jan-2026",
+            }],
+            "BLOCK_DEALS_DATA": [],
+        })
+
+        self.assertEqual(len(deals), 1)
+        self.assertEqual(deals[0]["side"], "BUY")
+        self.assertEqual(deals[0]["quantity"], 1250)
+        self.assertEqual(deals[0]["tradeValue"], 100625.0)
+        self.assertEqual(deals[0]["tradeDate"], "2026-01-24")
+        self.assertIsNone(deals[0]["tradeTime"])
+
     def test_quote_uses_last_market_timestamp_when_provider_time_is_missing(self):
         timestamp = int(datetime.now(timezone.utc).timestamp())
         response = Mock()

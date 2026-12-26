@@ -54,6 +54,8 @@ BSE_HEADERS = {
 }
 NSE_EQUITY_LIST_URL = "https://archives.nseindia.com/content/equities/EQUITY_L.csv"
 NSE_ANNOUNCEMENTS_URL = "https://www.nseindia.com/api/corporate-announcements"
+NSE_TRADING_HOLIDAYS_URL = "https://www.nseindia.com/api/holiday-master?type=trading"
+NSE_LARGE_DEALS_URL = "https://www.nseindia.com/api/snapshot-capital-market-largedeal?index=largeDeals"
 NSE_VARIATIONS_URL = "https://www.nseindia.com/api/live-analysis-variations"
 NSE_INDICES_URL = "https://www.nseindia.com/api/allIndices"
 NSE_ANNOUNCEMENTS_PAGE = "https://www.nseindia.com/companies-listing/corporate-filings-announcements"
@@ -66,6 +68,8 @@ MARKET_NEWS_RSS_URL = "https://economictimes.indiatimes.com/markets/rssfeeds/197
 DATA_CACHE: dict[str, tuple[float, Any]] = {}
 DATA_CACHE_LOCK = threading.Lock()
 INDIA_TIMEZONE = timezone(timedelta(hours=5, minutes=30))
+MARKET_OPEN_TIME = datetime_time(9, 15)
+MARKET_CLOSE_TIME = datetime_time(15, 30)
 YAHOO_CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/"
 NEWS_SECTOR_KEYWORDS = {
     "Automobile": ("automobile", "auto sector", "car sales", "vehicle sales", "ev sales", "two-wheeler"),
@@ -217,8 +221,93 @@ def _is_indian_market_open(now: Optional[datetime] = None) -> bool:
     market_time = now or datetime.now(INDIA_TIMEZONE)
     return (
         market_time.weekday() < 5
-        and datetime_time(9, 15) <= market_time.time() <= datetime_time(15, 30)
+        and MARKET_OPEN_TIME <= market_time.time() <= MARKET_CLOSE_TIME
     )
+
+
+def _get_nse_trading_holidays() -> set[date]:
+    payload = _get_nse_data("nse-trading-holidays", NSE_TRADING_HOLIDAYS_URL, 86400)
+    holidays = payload.get("CM") if isinstance(payload, dict) else None
+    if not isinstance(holidays, list):
+        raise HTTPException(status_code=502, detail="NSE returned invalid trading-holiday data.")
+
+    holiday_dates = set()
+    for holiday in holidays:
+        if not isinstance(holiday, dict) or not holiday.get("tradingDate"):
+            continue
+        try:
+            holiday_dates.add(datetime.strptime(holiday["tradingDate"], "%d-%b-%Y").date())
+        except ValueError:
+            logger.warning("NSE returned an invalid trading-holiday date: %r", holiday["tradingDate"])
+    return holiday_dates
+
+
+def _is_nse_trading_day(day: date, holidays: set[date]) -> bool:
+    return day.weekday() < 5 and day not in holidays
+
+
+def _previous_nse_trading_day(day: date, holidays: set[date]) -> date:
+    candidate = day - timedelta(days=1)
+    for _ in range(366):
+        if _is_nse_trading_day(candidate, holidays):
+            return candidate
+        candidate -= timedelta(days=1)
+    raise HTTPException(status_code=502, detail="Unable to find the previous NSE trading day.")
+
+
+def _market_announcement_window(
+    now: datetime,
+    holidays: set[date],
+) -> tuple[datetime, datetime]:
+    market_time = now
+    if market_time.tzinfo is None:
+        market_time = market_time.replace(tzinfo=INDIA_TIMEZONE)
+    else:
+        market_time = market_time.astimezone(INDIA_TIMEZONE)
+
+    today = market_time.date()
+    is_trading_day = _is_nse_trading_day(today, holidays)
+    if is_trading_day and market_time.time() > MARKET_CLOSE_TIME:
+        return (
+            datetime.combine(today, MARKET_CLOSE_TIME, INDIA_TIMEZONE),
+            market_time,
+        )
+
+    previous_day = _previous_nse_trading_day(today, holidays)
+    window_start = datetime.combine(previous_day, MARKET_CLOSE_TIME, INDIA_TIMEZONE)
+    if is_trading_day and market_time.time() >= MARKET_OPEN_TIME:
+        window_end = datetime.combine(today, MARKET_OPEN_TIME, INDIA_TIMEZONE)
+    else:
+        window_end = market_time
+    return window_start, window_end
+
+
+def _parse_nse_announcement_time(announcement: dict[str, Any]) -> Optional[datetime]:
+    for field in ("exchdisstime", "an_dt", "sort_date", "dt"):
+        value = announcement.get(field)
+        if not value:
+            continue
+        value = str(value).strip()
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            parsed = None
+            for date_format in (
+                "%d-%b-%Y %H:%M:%S",
+                "%d-%b-%Y %H:%M",
+                "%d%m%Y%H%M%S",
+            ):
+                try:
+                    parsed = datetime.strptime(value, date_format)
+                    break
+                except ValueError:
+                    continue
+        if parsed is None:
+            continue
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=INDIA_TIMEZONE)
+        return parsed.astimezone(INDIA_TIMEZONE)
+    return None
 
 
 def _is_stale_market_data(as_of: Optional[str]) -> bool:
@@ -437,6 +526,63 @@ def _get_latest_quote(symbol: str) -> Optional[dict[str, float]]:
     return {
         "price": quote_data["currentPrice"],
         "changePercent": change_percent if change_percent is not None else 0.0,
+    }
+
+
+def _normalize_nse_disclosed_deals(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    deal_lists = (
+        ("BULK_DEALS_DATA", "Bulk deal"),
+        ("BLOCK_DEALS_DATA", "Block deal"),
+    )
+    deals = []
+    for field, deal_type in deal_lists:
+        rows = payload.get(field)
+        if not isinstance(rows, list):
+            raise HTTPException(status_code=502, detail=f"NSE returned invalid {deal_type.lower()} data.")
+        for row in rows:
+            if not isinstance(row, dict):
+                logger.warning("NSE returned an invalid row in %s", field)
+                continue
+            symbol = str(row.get("symbol") or "").strip().upper()
+            client_name = str(row.get("clientName") or "").strip()
+            side = str(row.get("buySell") or "").strip().upper()
+            quantity = _finite_float(row.get("qty"))
+            price = _finite_float(row.get("watp"))
+            if not symbol or not client_name or side not in {"BUY", "SELL"} or quantity is None:
+                logger.warning("NSE returned an incomplete disclosed deal row in %s", field)
+                continue
+            raw_date = str(row.get("date") or "").strip()
+            try:
+                trade_date = datetime.strptime(raw_date, "%d-%b-%Y").date().isoformat()
+            except ValueError:
+                trade_date = raw_date or None
+            trade_time = (
+                row.get("time")
+                or row.get("tradeTime")
+                or row.get("transactionTime")
+            )
+            deals.append({
+                "symbol": f"{symbol}.NS",
+                "company": row.get("name") or symbol,
+                "clientName": client_name,
+                "side": side,
+                "dealType": deal_type,
+                "quantity": int(quantity) if quantity.is_integer() else quantity,
+                "price": price,
+                "tradeValue": round(quantity * price, 2) if price is not None else None,
+                "tradeDate": trade_date,
+                "tradeTime": trade_time,
+            })
+    return deals
+
+
+def _get_nse_disclosed_deals() -> dict[str, Any]:
+    payload = _get_nse_data("nse-large-deals", NSE_LARGE_DEALS_URL, 60)
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=502, detail="NSE returned invalid bulk/block deal data.")
+    return {
+        "asOf": payload.get("as_on_date"),
+        "items": _normalize_nse_disclosed_deals(payload),
     }
 
 
@@ -854,6 +1000,41 @@ def _is_new_order_announcement(announcement: dict[str, Any]) -> bool:
         ORDER_DISCLOSURE_PATTERN.search(text)
         and not NON_COMMERCIAL_ORDER_PATTERN.search(text)
     )
+
+
+def _format_market_announcement(
+    announcement: dict[str, Any],
+    window_start: datetime,
+    window_end: datetime,
+) -> Optional[dict[str, Any]]:
+    published_at = _parse_nse_announcement_time(announcement)
+    if published_at is None or not window_start <= published_at <= window_end:
+        return None
+
+    symbol_code = str(announcement.get("symbol") or "").strip().upper()
+    symbol = f"{symbol_code}.NS" if symbol_code else None
+    headline = announcement.get("desc") or "Corporate announcement"
+    details = announcement.get("attchmntText") or ""
+    summary = announcement.get("voiceSummary") or details or headline
+    is_order = _is_new_order_announcement(announcement)
+    filing_text = " ".join(
+        str(announcement.get(field) or "")
+        for field in ("desc", "attchmntText", "voiceSummary")
+    )
+    attachment = announcement.get("attchmntFile")
+    return {
+        "symbol": symbol,
+        "company": announcement.get("sm_name") or symbol_code or "Unknown company",
+        "publishedAt": published_at.isoformat(),
+        "headline": headline,
+        "summary": summary,
+        "details": details,
+        "orderRelated": is_order,
+        "orderBrief": summary if is_order else None,
+        "orderValue": _order_value(filing_text) if is_order else None,
+        "attachmentUrl": attachment if attachment and attachment != "-" else None,
+        "source": "NSE",
+    }
 
 
 def _get_ask_stock_matches(question: str) -> list[dict[str, str]]:
@@ -1332,6 +1513,30 @@ def get_institutional_holdings():
             "items": [],
         }
 
+    try:
+        nse_deals = _get_nse_disclosed_deals()
+        nse_deals_status = {
+            "available": True,
+            "source": "NSE bulk/block deal disclosures",
+            "sourceUrl": NSE_BULK_DEALS_PAGE,
+            "asOf": nse_deals["asOf"],
+            "message": (
+                "These are disclosed bulk/block deals, not a complete record of FII/DII trades. "
+                "NSE reports the client and buy/sell side but does not classify each client as FII or DII; "
+                "trade time is shown only when provided by the feed."
+            ),
+            "items": nse_deals["items"],
+        }
+    except HTTPException as error:
+        nse_deals_status = {
+            "available": False,
+            "source": "NSE bulk/block deal disclosures",
+            "sourceUrl": NSE_BULK_DEALS_PAGE,
+            "asOf": None,
+            "message": error.detail,
+            "items": [],
+        }
+
     return {
         "source": "Screener.in shareholding patterns",
         "sourceUrl": "https://www.screener.in/",
@@ -1351,6 +1556,7 @@ def get_institutional_holdings():
         ),
         "unavailable": unavailable,
         "dailyDeals": daily_deals_status,
+        "nseDeals": nse_deals_status,
     }
 
 
@@ -1495,6 +1701,42 @@ def get_today_order_announcements(report_date: Optional[date] = Query(default=No
         "sourceUrl": NSE_ANNOUNCEMENTS_PAGE,
         "count": len(orders),
         "items": orders,
+    }
+
+
+@app.get("/api/market/announcements")
+def get_market_announcements():
+    now = datetime.now(INDIA_TIMEZONE)
+    holidays = _get_nse_trading_holidays()
+    window_start, window_end = _market_announcement_window(now, holidays)
+    query = urlencode({
+        "index": "equities",
+        "from_date": window_start.strftime("%d-%m-%Y"),
+        "to_date": window_end.strftime("%d-%m-%Y"),
+    })
+    announcements = _get_nse_data(
+        f"market-announcements-{window_start.date().isoformat()}-{window_end.date().isoformat()}",
+        f"{NSE_ANNOUNCEMENTS_URL}?{query}",
+        60,
+    )
+    if not isinstance(announcements, list):
+        raise HTTPException(status_code=502, detail="NSE returned invalid corporate announcements.")
+
+    items = [
+        item
+        for announcement in announcements
+        if isinstance(announcement, dict)
+        for item in [_format_market_announcement(announcement, window_start, window_end)]
+        if item is not None
+    ]
+    items.sort(key=lambda item: item["publishedAt"], reverse=True)
+    return {
+        "source": "NSE corporate announcements",
+        "sourceUrl": NSE_ANNOUNCEMENTS_PAGE,
+        "windowStart": window_start.isoformat(),
+        "windowEnd": window_end.isoformat(),
+        "count": len(items),
+        "items": items,
     }
 
 
