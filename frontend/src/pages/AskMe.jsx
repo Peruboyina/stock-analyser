@@ -71,7 +71,7 @@ const AskMe = () => {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <section className="rounded-2xl bg-gradient-to-r from-blue-700 via-blue-600 to-indigo-700 p-7 text-white shadow-lg">
+      <section className="rounded-2xl bg-gradient-to-r from-blue-700 via-blue-600 to-indigo-700 p-5 text-white shadow-lg sm:p-7">
         <p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-widest text-blue-100">
           <Sparkles size={16} /> Market-aware assistant
         </p>

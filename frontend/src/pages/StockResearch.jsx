@@ -193,7 +193,7 @@ const StockResearch = ({ theme }) => {
 
   return (
     <div className="space-y-6 pb-20">
-      <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+      <section className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-5">
         <label htmlFor="research-search" className="mb-3 block text-sm font-bold text-gray-700">
           Search any NSE stock
         </label>
@@ -237,11 +237,11 @@ const StockResearch = ({ theme }) => {
       </section>
 
       {/* Header Info */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+      <div className="flex flex-col items-start justify-between rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-6 md:flex-row md:items-center">
         <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-3xl font-extrabold text-gray-900">{data.shortName}</h1>
-            <span className="text-sm font-bold bg-gray-100 text-gray-600 px-3 py-1 rounded">{data.symbol}</span>
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <h1 className="break-words text-2xl font-extrabold text-gray-900 sm:text-3xl">{data.shortName}</h1>
+            <span className="rounded bg-gray-100 px-3 py-1 text-sm font-bold text-gray-600">{data.symbol}</span>
           </div>
           <p className="text-gray-500 mt-1">{data.sector} • {data.industry}</p>
         </div>
@@ -301,8 +301,8 @@ const StockResearch = ({ theme }) => {
         {/* Left Column: Chart & Technicals */}
         <div className="lg:col-span-2 space-y-6">
           {/* Price Chart */}
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
-            <div className="flex justify-between items-center mb-6">
+          <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-6">
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
               <h3 className="font-bold text-gray-800 flex items-center"><Activity size={18} className="mr-2 text-blue-600"/> Price History (6 Months)</h3>
               <div className="flex gap-2">
                 <button className="px-3 py-1 text-xs font-bold bg-blue-50 text-blue-600 rounded">1D</button>
@@ -315,7 +315,7 @@ const StockResearch = ({ theme }) => {
           </div>
 
           {/* Technical Indicators */}
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+          <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-6">
             <h3 className="font-bold text-gray-800 mb-6 flex items-center"><BarChart2 size={18} className="mr-2 text-blue-600"/> Technical Indicators</h3>
             <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
               <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 text-center">
@@ -342,7 +342,7 @@ const StockResearch = ({ theme }) => {
           </div>
 
           {/* Financial Results */}
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+          <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-6">
             <h3 className="font-bold text-gray-800 mb-6 flex items-center"><FileText size={18} className="mr-2 text-blue-600"/> Quarterly Performance</h3>
             {data.financialResults?.length > 0 ? (
               <div className="overflow-x-auto">
@@ -378,7 +378,7 @@ const StockResearch = ({ theme }) => {
         {/* Right Column: Intelligence Score and current signal */}
         <div className="space-y-6">
           {/* Intelligence Score */}
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+          <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-6">
             <div className="flex justify-between items-center mb-6">
               <h3 className="font-bold text-gray-800 flex items-center"><Zap size={18} className="mr-2 text-blue-600"/> Intelligence Score</h3>
               <Info size={16} className="text-gray-400"/>
@@ -419,7 +419,7 @@ const StockResearch = ({ theme }) => {
           </div>
 
           {/* Technical signal */}
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+          <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-6">
             <h3 className="font-bold text-gray-800 mb-4 flex items-center"><Activity size={18} className="mr-2 text-blue-600"/> Buy / Sell / Wait</h3>
             <div className={`rounded-xl p-4 ${recommendationClass}`}>
               <p className="text-lg font-extrabold">{data.recommendation?.signal || 'Wait'}</p>

@@ -272,7 +272,7 @@ export default function Scanner() {
 
   return (
     <div className="space-y-6">
-      <section className="overflow-visible rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+      <section className="overflow-visible rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-6">
         <div className="mb-6 flex items-start gap-3">
           <div className="rounded-xl bg-blue-50 p-3 text-blue-700"><Search size={22} /></div>
           <div>
@@ -368,7 +368,7 @@ export default function Scanner() {
       </section>
 
       {comparedSymbol && comparedStock && (
-        <section className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+        <section className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-6">
           <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-700">Stock comparison</p>

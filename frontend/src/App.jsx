@@ -160,7 +160,7 @@ const AppShell = () => {
 
         <nav
           aria-label="Primary navigation"
-          className="flex flex-wrap gap-1 border-b border-gray-100 bg-white px-3 py-2 lg:hidden"
+          className="grid grid-cols-2 gap-1 border-b border-gray-100 bg-white px-3 py-2 min-[360px]:grid-cols-3 lg:hidden"
         >
           {[
             { to: '/', label: 'Dashboard', Icon: LayoutDashboard, end: true },
@@ -174,7 +174,7 @@ const AppShell = () => {
               key={to}
               to={to}
               end={end}
-              className={({ isActive }) => `inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+              className={({ isActive }) => `inline-flex min-w-0 items-center justify-center gap-1.5 rounded-lg px-1.5 py-2.5 text-[11px] font-semibold transition min-[360px]:text-xs ${
                 isActive ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
               }`}
             >
@@ -184,7 +184,7 @@ const AppShell = () => {
           ))}
         </nav>
 
-        <main className="mx-auto w-full min-w-0 max-w-7xl p-5 md:p-8">
+        <main className="mx-auto w-full min-w-0 max-w-7xl p-4 sm:p-5 md:p-8">
           <Suspense fallback={<MarketLoader label="Loading page…" />}>
             <Routes>
               <Route path="/" element={<Dashboard />} />

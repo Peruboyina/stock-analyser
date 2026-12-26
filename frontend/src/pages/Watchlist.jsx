@@ -122,7 +122,7 @@ const Watchlist = () => {
 
   return (
     <div className="space-y-7">
-      <section className="rounded-2xl bg-gradient-to-r from-slate-950 via-blue-950 to-indigo-900 p-7 text-white shadow-lg">
+      <section className="rounded-2xl bg-gradient-to-r from-slate-950 via-blue-950 to-indigo-900 p-5 text-white shadow-lg sm:p-7">
         <p className="text-sm font-semibold uppercase tracking-widest text-blue-200">Personal stocks</p>
         <h1 className="mt-2 text-3xl font-extrabold">My watchlist</h1>
         <p className="mt-2 max-w-2xl text-sm text-slate-300">
