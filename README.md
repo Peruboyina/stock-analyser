@@ -19,3 +19,7 @@ Do not set `VITE_API_URL` to `localhost`: on a phone, `localhost` refers to the
 phone itself. Vercel builds fail if the API URL is missing, not HTTPS, or points
 to localhost. Local Vite development continues to use `http://localhost:8000`
 when `VITE_API_URL` is not set.
+
+This frontend is React + Vite. Speed Insights is initialized with
+`injectSpeedInsights()` in `frontend/src/main.jsx`; use Vite or Other Frameworks
+instructions in Vercel, not the `@vercel/speed-insights/next` Next.js snippet.
