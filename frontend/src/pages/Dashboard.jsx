@@ -249,7 +249,7 @@ const Dashboard = () => {
 
   return (
     <div className="space-y-7">
-      <section className="z-20 flex flex-col justify-between gap-4 rounded-2xl bg-gradient-to-r from-slate-950 via-blue-950 to-indigo-900 p-5 text-white shadow-lg sm:p-7 md:flex-row md:items-center lg:sticky lg:top-16">
+      <section className="flex flex-col justify-between gap-4 rounded-2xl bg-gradient-to-r from-slate-950 via-blue-950 to-indigo-900 p-5 text-white shadow-lg sm:p-7 md:flex-row md:items-center">
         <div>
           <p className="text-sm font-semibold uppercase tracking-widest text-blue-200">NSE & BSE market dashboard</p>
           <h1 className="mt-2 text-3xl font-extrabold">Your market, at a glance</h1>
