@@ -1,5 +1,6 @@
 import React, { lazy, Suspense, useLayoutEffect, useState } from 'react'
 import { BrowserRouter as Router, Routes, Route, NavLink, Navigate, useNavigate } from 'react-router-dom'
+import { Analytics } from '@vercel/analytics/react'
 import {
   Activity,
   ArrowLeft,
@@ -209,6 +210,7 @@ const AppShell = () => {
 const App = () => (
   <Router>
     <AppShell />
+    <Analytics />
   </Router>
 )
 
