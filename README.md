@@ -23,3 +23,6 @@ when `VITE_API_URL` is not set.
 This frontend is React + Vite. Speed Insights is initialized with
 `injectSpeedInsights()` in `frontend/src/main.jsx`; use Vite or Other Frameworks
 instructions in Vercel, not the `@vercel/speed-insights/next` Next.js snippet.
+
+website link: https://stock-analyser-frontend-kappa.vercel.app/
+
