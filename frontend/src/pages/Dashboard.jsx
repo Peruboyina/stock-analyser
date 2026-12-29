@@ -1,30 +1,66 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import axios from 'axios'
 import {
+  Activity,
   ArrowDownRight,
+  ArrowRight,
   ArrowUpRight,
   BookmarkPlus,
-  ChevronLeft,
+  CalendarDays,
   ChevronRight,
+  CircleDollarSign,
+  Clock3,
   ExternalLink,
+  Gauge,
+  Landmark,
+  Newspaper,
   RefreshCw,
   Search,
+  TrendingUp,
+  Zap,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { API_BASE_URL } from '../api'
 import MarketLoader from '../MarketLoader'
 import MarketAnnouncementGrid from '../MarketAnnouncementGrid'
+import './Dashboard.css'
 import { groupAnnouncementsByStock, prioritizeAnnouncements } from '../marketAnnouncementUtils'
-import { formatPrice, formatVolume, priceChangeClass, useMarketQuotes } from '../marketQuotes'
+import { formatPrice, formatVolume, useMarketQuotes } from '../marketQuotes'
 
-const STOCKS_PER_PAGE = 30
 const MARKET_REFRESH_INTERVAL_MS = 60000
 const DASHBOARD_ANNOUNCEMENT_COUNT = 20
 const WATCHLIST_KEY = 'stock-intelligence-watchlist'
+const SECTOR_INDEX_NAMES = {
+  Automobile: 'NIFTY AUTO',
+  'Banks & Financials': 'NIFTY BANK',
+  Energy: 'NIFTY ENERGY',
+  FMCG: 'NIFTY FMCG',
+  'Information Technology': 'NIFTY IT',
+  Metals: 'NIFTY METAL',
+  'Pharma & Healthcare': 'NIFTY PHARMA',
+}
+const SECTOR_INDEXES = new Set([
+  ...Object.values(SECTOR_INDEX_NAMES),
+  'NIFTY FINANCIAL SERVICES',
+  'NIFTY PRIVATE BANK',
+  'NIFTY PSU BANK',
+  'NIFTY REALTY',
+  'NIFTY MEDIA',
+  'NIFTY HEALTHCARE INDEX',
+  'NIFTY CONSUMER DURABLES',
+  'NIFTY OIL & GAS',
+])
 
 const formatPercent = (value) => {
   const change = Number(value)
   return Number.isFinite(change) ? `${change > 0 ? '+' : ''}${change.toFixed(2)}%` : '—'
+}
+
+const formatCrores = (value) => {
+  const amount = Number(value)
+  return Number.isFinite(amount)
+    ? `₹${Math.abs(amount).toLocaleString('en-IN', { maximumFractionDigits: 0 })} Cr`
+    : '—'
 }
 
 const formatCountdown = (totalSeconds) => {
@@ -84,15 +120,18 @@ const matchesQuery = (query, ...values) => {
 }
 
 const Dashboard = () => {
-  const [stocks, setStocks] = useState([])
-  const [stocksLoading, setStocksLoading] = useState(true)
-  const [stocksError, setStocksError] = useState('')
   const [market, setMarket] = useState(null)
   const [marketLoading, setMarketLoading] = useState(true)
   const [marketError, setMarketError] = useState('')
   const [indices, setIndices] = useState([])
   const [indicesLoading, setIndicesLoading] = useState(true)
   const [indicesError, setIndicesError] = useState('')
+  const [institutionalFlows, setInstitutionalFlows] = useState(null)
+  const [institutionalFlowsLoading, setInstitutionalFlowsLoading] = useState(true)
+  const [institutionalFlowsError, setInstitutionalFlowsError] = useState('')
+  const [newsFeed, setNewsFeed] = useState(null)
+  const [newsLoading, setNewsLoading] = useState(true)
+  const [newsError, setNewsError] = useState('')
   const [orderFeed, setOrderFeed] = useState(null)
   const [ordersLoading, setOrdersLoading] = useState(true)
   const [ordersError, setOrdersError] = useState('')
@@ -112,13 +151,18 @@ const Dashboard = () => {
   const [nseDealLimit, setNseDealLimit] = useState(12)
   const [watchlist, setWatchlist] = useState(readWatchlist)
   const [watchlistError, setWatchlistError] = useState('')
-  const [sectorSearch, setSectorSearch] = useState('')
-  const [stockSearch, setStockSearch] = useState('')
-  const [currentPage, setCurrentPage] = useState(1)
+  const [selectedSectorName, setSelectedSectorName] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
   const [marketRefreshSignal, setMarketRefreshSignal] = useState(0)
   const [nextRefreshAt, setNextRefreshAt] = useState(() => Date.now() + MARKET_REFRESH_INTERVAL_MS)
   const [countdownNow, setCountdownNow] = useState(Date.now)
+  const [marketDateLabel] = useState(() => new Intl.DateTimeFormat('en-IN', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'Asia/Kolkata',
+  }).format(new Date()))
   const secondsUntilRefresh = Math.max(0, Math.ceil((nextRefreshAt - countdownNow) / 1000))
 
   useEffect(() => {
@@ -140,9 +184,12 @@ const Dashboard = () => {
         })
     }
 
-    load('/api/stocks/all', setStocks, setStocksError, setStocksLoading, Array.isArray)
     load('/api/market/intraday', setMarket, setMarketError, setMarketLoading)
     load('/api/market/indices', (data) => setIndices(data.indices || []), setIndicesError, setIndicesLoading)
+    load('/api/market/institutional-flows', setInstitutionalFlows, setInstitutionalFlowsError, setInstitutionalFlowsLoading)
+    load('/api/market/news', setNewsFeed, setNewsError, setNewsLoading, (data) =>
+      Array.isArray(data.market) && Array.isArray(data.watchlist)
+    )
     load('/api/market/orders', setOrderFeed, setOrdersError, setOrdersLoading)
     load('/api/market/announcements', setAnnouncementFeed, setAnnouncementsError, setAnnouncementsLoading)
     load('/api/market/institutional-holdings', setHoldings, setHoldingsError, setHoldingsLoading)
@@ -154,10 +201,14 @@ const Dashboard = () => {
       setMarketRefreshSignal((signal) => signal + 1)
       load('/api/market/intraday', setMarket, setMarketError)
       load('/api/market/indices', (data) => setIndices(data.indices || []), setIndicesError)
+      load('/api/market/institutional-flows', setInstitutionalFlows, setInstitutionalFlowsError)
       refreshCount += 1
       if (refreshCount % 5 === 0) {
         load('/api/market/orders', setOrderFeed, setOrdersError)
         load('/api/market/announcements', setAnnouncementFeed, setAnnouncementsError)
+        load('/api/market/news', setNewsFeed, setNewsError, setNewsLoading, (data) =>
+          Array.isArray(data.market) && Array.isArray(data.watchlist)
+        )
       }
     }, MARKET_REFRESH_INTERVAL_MS)
 
@@ -173,8 +224,8 @@ const Dashboard = () => {
   }, [])
 
   const stockNames = useMemo(
-    () => new Map(stocks.map((stock) => [stock.symbol, stock.name])),
-    [stocks]
+    () => new Map(Object.values(sectorData?.sectors || {}).flat().map((stock) => [stock.symbol, stock.name])),
+    [sectorData]
   )
 
   const filteredAnnouncements = useMemo(
@@ -210,40 +261,20 @@ const Dashboard = () => {
     [holdings, holdingsSearch]
   )
 
-  const filteredStocks = useMemo(() => {
-    const query = stockSearch.trim().toLowerCase()
-    if (!query) return stocks
-    return stocks.filter((stock) =>
-      stock.symbol.toLowerCase().includes(query) ||
-      stock.name.toLowerCase().includes(query) ||
-      stock.isin?.toLowerCase().includes(query)
-    )
-  }, [stocks, stockSearch])
-
-  const pageCount = Math.max(1, Math.ceil(filteredStocks.length / STOCKS_PER_PAGE))
-  const pageStart = (currentPage - 1) * STOCKS_PER_PAGE
-  const pageStocks = filteredStocks.slice(pageStart, pageStart + STOCKS_PER_PAGE)
-  const {
-    quotes,
-    errors: quoteErrors,
-    error: quotesError,
-    loading: quotesLoading,
-    marketOpen: quotesMarketOpen,
-    asOf: quotesAsOf,
-  } = useMarketQuotes(pageStocks.map((stock) => stock.symbol), marketRefreshSignal)
-
   const refresh = () => {
     setNextRefreshAt(Date.now() + MARKET_REFRESH_INTERVAL_MS)
     setMarketRefreshSignal((signal) => signal + 1)
-    setStocksLoading(true)
     setMarketLoading(true)
     setIndicesLoading(true)
+    setInstitutionalFlowsLoading(true)
+    setNewsLoading(true)
     setOrdersLoading(true)
     setAnnouncementsLoading(true)
     setHoldingsLoading(true)
-    setStocksError('')
     setMarketError('')
     setIndicesError('')
+    setInstitutionalFlowsError('')
+    setNewsError('')
     setOrdersError('')
     setAnnouncementsError('')
     setHoldingsError('')
@@ -273,12 +304,14 @@ const Dashboard = () => {
     )
 
     return (
-      <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-        <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <h2 className="flex items-center gap-2 text-lg font-bold text-gray-900">
-            <Icon size={19} className={isGainerList ? 'text-green-600' : 'text-red-600'} />
-            {title}
-          </h2>
+      <article className={`dashboard-card mover-card ${isGainerList ? 'mover-gainers' : 'mover-losers'}`}>
+        <div className="dashboard-card-heading mover-card-heading">
+          <div>
+            <p className="dashboard-card-kicker">
+              <Icon size={15} /> NSE · INTRADAY
+            </p>
+            <h2>{title}</h2>
+          </div>
           <label className="relative block w-full sm:w-64">
             <Search className="absolute left-3 top-2.5 text-gray-400" size={17} />
             <input
@@ -290,148 +323,601 @@ const Dashboard = () => {
             />
           </label>
         </div>
-        <p className="mb-4 text-xs font-medium text-gray-400">NSE · Intraday</p>
-        {watchlistError && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{watchlistError}</p>}
+        {watchlistError && <p role="alert" className="dashboard-error">{watchlistError}</p>}
         {marketLoading ? (
           <MarketLoader compact label="Loading NSE market data…" />
         ) : marketError ? (
-          <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{marketError}</p>
+          <p role="alert" className="dashboard-error">{marketError}</p>
         ) : visibleItems.length === 0 ? (
-          <p className="py-8 text-center text-sm text-gray-500">No matching intraday stocks are available.</p>
+          <p className="dashboard-empty">No matching intraday stocks are available.</p>
         ) : (
           <>
-            <p className="mb-3 text-xs text-gray-500">
-              Showing all {visibleItems.length} matching stocks · scroll horizontally to browse
-            </p>
-            <div className="market-movers-scroll">
-              <div className="flex w-max gap-3 pb-3">
-                {visibleItems.map((item) => {
-                  const code = item.symbol.replace(/\.NS$/, '')
-                  const change = Number(item.changePercent)
-                  return (
-                    <article
-                      key={item.symbol}
-                      className="w-60 shrink-0 rounded-xl border border-gray-100 bg-gray-50 p-4 transition hover:border-blue-200 hover:bg-blue-50"
+            <div className="mover-list">
+              {visibleItems.slice(0, 6).map((item) => {
+                const code = item.symbol.replace(/\.NS$/, '')
+                const change = Number(item.changePercent)
+                return (
+                  <div className="mover-row" key={item.symbol}>
+                    <span className={`mover-marker ${isGainerList ? 'is-positive' : 'is-negative'}`}>
+                      <Icon size={16} />
+                    </span>
+                    <Link to={`/research/${item.symbol}`} className="mover-company">
+                      <strong>{stockNames.get(item.symbol) || code}</strong>
+                      <span>{code} · Vol {formatVolume(item.volume)}</span>
+                    </Link>
+                    <span className="mover-price">{formatPrice(item.price)}</span>
+                    <strong className={`mover-change ${change >= 0 ? 'is-positive' : 'is-negative'}`}>
+                      {formatPercent(change)}
+                    </strong>
+                    <button
+                      type="button"
+                      onClick={() => addToWatchlist(item.symbol)}
+                      disabled={watchlist.includes(item.symbol)}
+                      className="mover-watch-button"
+                      aria-label={watchlist.includes(item.symbol) ? `${code} is in your watchlist` : `Add ${code} to your watchlist`}
+                      title={watchlist.includes(item.symbol) ? 'In watchlist' : 'Add to watchlist'}
                     >
-                      <Link to={`/research/${item.symbol}`} className="block">
-                        <p className="truncate text-sm font-semibold text-gray-900">
-                          {stockNames.get(item.symbol) || code}
-                        </p>
-                        <p className="mt-1 text-xs text-gray-500">{code}</p>
-                        <div className="mt-3 flex items-end justify-between gap-3">
-                          <span className="text-sm font-bold text-gray-900">{formatPrice(item.price)}</span>
-                          <span className={`text-sm font-bold ${change >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                            {formatPercent(change)}
-                          </span>
-                        </div>
-                        <p className="mt-2 text-xs text-gray-500">Volume {formatVolume(item.volume)}</p>
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => addToWatchlist(item.symbol)}
-                        disabled={watchlist.includes(item.symbol)}
-                        className="mt-3 inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-blue-50 px-2 py-2 text-xs font-bold text-blue-700 transition hover:bg-blue-100 disabled:cursor-default disabled:bg-emerald-50 disabled:text-emerald-700"
-                      >
-                        <BookmarkPlus size={14} />
-                        {watchlist.includes(item.symbol) ? 'In watchlist' : 'Add to watchlist'}
-                      </button>
-                    </article>
+                      <BookmarkPlus size={15} />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+            <p className="mover-list-footnote">Top {Math.min(6, visibleItems.length)} of {visibleItems.length} matches</p>
+          </>
+        )}
+      </article>
+    )
+  }
+
+  const sectorEntries = Object.entries(sectorData?.sectors || {})
+  const selectedSectorEntry = sectorEntries.find(([sector]) => sector === selectedSectorName) || sectorEntries[0]
+  const selectedSectorStocks = selectedSectorEntry?.[1] || []
+  const sectorQuotes = useMarketQuotes(selectedSectorStocks.map((stock) => stock.symbol), marketRefreshSignal)
+  const trackedStocks = [...new Map(
+    sectorEntries.flatMap(([sector, stocks]) =>
+      stocks.map((stock) => [stock.symbol, { ...stock, sector }])
+    )
+  ).values()].slice(0, 30)
+  const breadthQuotes = useMarketQuotes(trackedStocks.map((stock) => stock.symbol), marketRefreshSignal)
+  const trackedQuoteRows = trackedStocks
+    .map((stock) => ({ ...stock, quote: breadthQuotes.quotes[stock.symbol] }))
+    .filter((stock) => stock.quote && Number.isFinite(Number(stock.quote.changePercent)))
+  const breadthLoading = (!sectorData && !sectorsError)
+    || (breadthQuotes.loading && trackedQuoteRows.length === 0)
+  const breadthAdvances = trackedQuoteRows.filter((stock) => Number(stock.quote.changePercent) > 0).length
+  const breadthDeclines = trackedQuoteRows.filter((stock) => Number(stock.quote.changePercent) < 0).length
+  const breadthUnchanged = trackedQuoteRows.length - breadthAdvances - breadthDeclines
+  const breadthAdvancePercent = trackedQuoteRows.length
+    ? (breadthAdvances / trackedQuoteRows.length) * 100
+    : 0
+  const nearHighStocks = trackedQuoteRows
+    .filter(({ quote }) => Number(quote.currentPrice) > 0
+      && Number(quote.yearHigh) > 0
+      && ((Number(quote.yearHigh) - Number(quote.currentPrice)) / Number(quote.yearHigh)) * 100 <= 5)
+    .sort((left, right) => Number(right.quote.currentPrice) / Number(right.quote.yearHigh)
+      - Number(left.quote.currentPrice) / Number(left.quote.yearHigh))
+    .slice(0, 5)
+  const nearLowStocks = trackedQuoteRows
+    .filter(({ quote }) => Number(quote.currentPrice) > 0
+      && Number(quote.yearLow) > 0
+      && ((Number(quote.currentPrice) - Number(quote.yearLow)) / Number(quote.yearLow)) * 100 <= 5)
+    .sort((left, right) => Number(left.quote.currentPrice) / Number(left.quote.yearLow)
+      - Number(right.quote.currentPrice) / Number(right.quote.yearLow))
+    .slice(0, 5)
+  const trendLeaders = trackedQuoteRows
+    .filter(({ quote }) => Number(quote.yearHigh) > 0
+      && Number(quote.currentPrice) > Number(quote.sma50)
+      && Number(quote.sma50) > Number(quote.sma200)
+      && Number(quote.currentPrice) >= Number(quote.yearHigh) * 0.75)
+    .sort((left, right) => Number(right.quote.changePercent) - Number(left.quote.changePercent))
+    .slice(0, 5)
+  const volumeLeaders = trackedQuoteRows
+    .filter(({ quote }) => Number(quote.volumeRatio) >= 1.5)
+    .sort((left, right) => Number(right.quote.volumeRatio) - Number(left.quote.volumeRatio))
+    .slice(0, 5)
+  const sectorIndices = indices
+    .filter((index) =>
+      SECTOR_INDEXES.has(index.name) &&
+      !index.isStale &&
+      Number.isFinite(Number(index.changePercent))
+    )
+    .sort((left, right) => Number(right.changePercent) - Number(left.changePercent))
+  const mappedSectorPerformance = new Map(
+    Object.entries(SECTOR_INDEX_NAMES).map(([sector, indexName]) => [
+      sector,
+      indices.find((index) => index.name === indexName && !index.isStale),
+    ])
+  )
+  const niftyIndex = indices.find((index) => index.name === 'NIFTY 50' && !index.isStale)
+  const vixIndex = indices.find((index) => index.name === 'INDIA VIX' && !index.isStale)
+  const niftyChange = Number(niftyIndex?.changePercent)
+  const sectorAdvances = sectorIndices.filter((index) => Number(index.changePercent) > 0).length
+  const sectorMood = sectorIndices.length ? (sectorAdvances / sectorIndices.length) * 100 : null
+  const momentumMood = Number.isFinite(niftyChange) ? Math.max(0, Math.min(100, 50 + niftyChange * 20)) : null
+  const vixValue = Number(vixIndex?.price)
+  const vixMood = Number.isFinite(vixValue)
+    ? Math.max(0, Math.min(100, 100 - Math.max(0, vixValue - 12) * 3.5))
+    : null
+  const moodScore = sectorMood === null || momentumMood === null
+    ? null
+    : Math.round(vixMood === null
+      ? sectorMood * 0.6 + momentumMood * 0.4
+      : sectorMood * 0.45 + momentumMood * 0.35 + vixMood * 0.2)
+  const moodLabel = moodScore === null
+    ? 'Unavailable'
+    : moodScore < 25 ? 'Fear'
+      : moodScore < 45 ? 'Cautious'
+        : moodScore < 60 ? 'Neutral'
+          : moodScore < 80 ? 'Optimistic' : 'Greed'
+  const liveNewsItems = [
+    ...(newsFeed?.watchlist || []),
+    ...(newsFeed?.market || []),
+  ].slice(0, 5)
+  const institutionalFlowByCategory = Object.fromEntries(
+    (institutionalFlows?.flows || []).map((flow) => [flow.category, flow])
+  )
+  const renderIndexCards = (copy = '') => indices.map((index) => {
+    const change = Number(index.changePercent)
+    const positive = !index.isStale && change >= 0
+    return (
+      <article key={`${index.name}-${copy}`} className="market-stat-card">
+        <div className="market-stat-topline">
+          <span>{index.name}</span>
+          <span className={`market-stat-icon ${positive ? 'is-positive' : 'is-negative'}`}>
+            <TrendingUp size={15} />
+          </span>
+        </div>
+        <p className="market-stat-value">
+          {index.isStale
+            ? 'Unavailable'
+            : index.name === 'INDIA VIX'
+              ? Number(index.price).toLocaleString('en-IN', { maximumFractionDigits: 2 })
+              : formatPrice(index.price)}
+        </p>
+        <p className={`market-stat-change ${index.isStale ? 'is-muted' : positive ? 'is-positive' : 'is-negative'}`}>
+          {index.isStale ? 'Quote unavailable' : formatPercent(change)}
+          <span> today</span>
+        </p>
+        <p className="market-stat-asof">{index.asOf || 'Source time unavailable'}</p>
+      </article>
+    )
+  })
+
+  return (
+    <div className="dashboard-page space-y-7">
+      <header className="dashboard-heading">
+        <div>
+          <p className="dashboard-eyebrow"><span className="dashboard-eyebrow-dot" /> NSE · BSE MARKET PULSE</p>
+          <h1>Market overview</h1>
+          <p className="dashboard-subtitle">
+            The numbers and news moving Indian markets today. Public data, no account or broker connection needed.
+          </p>
+          <p className="dashboard-date"><CalendarDays size={15} /> {marketDateLabel} · India
+          </p>
+        </div>
+        <div className="dashboard-heading-actions">
+          <span className="dashboard-refresh-note" title="Market data refreshes automatically">
+            Refresh in <strong>{formatCountdown(secondsUntilRefresh)}</strong>
+          </span>
+          <button type="button" onClick={refresh} className="dashboard-refresh-button">
+            <RefreshCw size={16} /> Refresh
+          </button>
+        </div>
+      </header>
+
+      <section className="market-stat-grid" aria-label="All market indices">
+        <div className="market-index-heading">
+          <div>
+            <h2>Market indices</h2>
+            <p>All NSE indices and BSE Sensex · auto-scrolling right to left · hover to pause.</p>
+          </div>
+          <span>{indicesLoading ? 'Loading…' : `${indices.length} indices`}</span>
+        </div>
+        <div className="market-index-scroller" role="region" aria-label="All market indices, auto-scrolling right to left" tabIndex={0}>
+          <div className={`market-index-track ${indices.length ? 'is-moving' : ''}`}>
+            {indicesLoading ? (
+              <MarketLoader compact label="Loading index quotes…" />
+            ) : indicesError ? (
+              <p role="alert" className="dashboard-error">{indicesError}</p>
+            ) : indices.length === 0 ? (
+              <p className="dashboard-empty">Index quotes are unavailable right now.</p>
+            ) : (
+              <>
+                <div className="market-index-group">{renderIndexCards()}</div>
+                <div className="market-index-group" aria-hidden="true">{renderIndexCards('copy')}</div>
+              </>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <section className="market-flow-grid">
+        <article className="dashboard-card sector-pulse-card">
+          <div className="dashboard-card-heading">
+            <div>
+              <p className="dashboard-card-kicker"><CircleDollarSign size={15} /> SECTOR ROTATION</p>
+              <h2>Sectors up & down</h2>
+              <p>Market → sectors → stocks. Follow leadership across NSE sector indices.</p>
+            </div>
+            <span className="dashboard-source-pill">NSE indices</span>
+          </div>
+          {indicesLoading ? (
+            <MarketLoader compact label="Loading sector performance…" />
+          ) : sectorIndices.length === 0 ? (
+            <p className="dashboard-empty">{indicesError || 'Sector index performance is unavailable.'}</p>
+          ) : (
+            <div className="sector-pulse-list">
+              {sectorIndices.map((index) => {
+                const change = Number(index.changePercent)
+                const positive = change >= 0
+                return (
+                  <div className="sector-pulse-row" key={index.name}>
+                    <span className="sector-pulse-name">{index.name.replace(/^NIFTY /, '')}</span>
+                    <span className={`sector-pulse-track ${positive ? 'is-positive' : 'is-negative'}`}>
+                      <span style={{ width: `${Math.min(Math.abs(change) * 25, 100)}%` }} />
+                    </span>
+                    <strong className={positive ? 'is-positive' : 'is-negative'}>{formatPercent(change)}</strong>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+          <p className="dashboard-footnote">Index performance shows rotation, not direct traded cash flow.</p>
+        </article>
+
+        <article className="dashboard-card institutional-flow-card">
+          <div className="dashboard-card-heading">
+            <div>
+              <p className="dashboard-card-kicker"><Landmark size={15} /> FOLLOW THE MONEY</p>
+              <h2>FII / DII flows</h2>
+              <p>Latest reported NSE cash-market session · ₹ crore</p>
+            </div>
+            {institutionalFlows?.sourceUrl && (
+              <a className="dashboard-icon-link" href={institutionalFlows.sourceUrl} target="_blank" rel="noreferrer" aria-label="View NSE FII and DII flow source">
+                <ExternalLink size={16} />
+              </a>
+            )}
+          </div>
+          {institutionalFlowsLoading ? (
+            <MarketLoader compact label="Loading institutional flows…" />
+          ) : institutionalFlowsError ? (
+            <p role="alert" className="dashboard-error">{institutionalFlowsError}</p>
+          ) : (
+            <>
+              <p className="institutional-flow-date">Reported session: {institutionalFlows?.asOf || 'Date unavailable'}</p>
+              {['FII/FPI', 'DII'].map((category) => {
+                const flow = institutionalFlowByCategory[category]
+                const net = Number(flow?.netValue)
+                const positive = Number.isFinite(net) && net >= 0
+                return (
+                  <div className="institutional-flow-row" key={category}>
+                    <span className="institutional-flow-icon"><Landmark size={16} /></span>
+                    <div className="institutional-flow-detail">
+                      <strong>{category}</strong>
+                      <span>Buy {formatCrores(flow?.buyValue)} <i /> Sell {formatCrores(flow?.sellValue)}</span>
+                    </div>
+                    <div className={`institutional-flow-net ${positive ? 'is-positive' : 'is-negative'}`}>
+                      <strong>{flow ? `${positive ? '+' : '−'}${formatCrores(net)}` : '—'}</strong>
+                      <span>net {positive ? 'inflow' : 'outflow'}</span>
+                    </div>
+                  </div>
+                )
+              })}
+              <p className="dashboard-footnote">NSE provisional cash-market data. Figures may be revised.</p>
+            </>
+          )}
+        </article>
+
+        <article className="dashboard-card mood-card">
+          <div className="dashboard-card-heading">
+            <div>
+              <p className="dashboard-card-kicker"><Gauge size={15} /> MARKET SENTIMENT</p>
+              <h2>Fear & Greed</h2>
+              <p>Directional market mood</p>
+            </div>
+          </div>
+          {indicesLoading ? (
+            <MarketLoader compact label="Reading market mood…" />
+          ) : moodScore === null ? (
+            <p className="dashboard-empty">{indicesError || 'Market mood is unavailable.'}</p>
+          ) : (
+            <>
+              <div className="mood-score">
+                <strong>{moodScore}</strong><span>/ 100</span>
+              </div>
+              <p className={`mood-label mood-${moodLabel.toLowerCase()}`}>{moodLabel}</p>
+              <div
+                className="mood-meter"
+                role="progressbar"
+                aria-label="Market mood score"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={moodScore}
+              >
+                <span style={{ width: `${moodScore}%` }} />
+              </div>
+              <p className="dashboard-footnote">
+                An estimate from NIFTY 50 momentum, sector advances{vixMood === null ? '' : ' and India VIX'}; not an official exchange indicator.
+              </p>
+            </>
+          )}
+        </article>
+      </section>
+
+      <section className="market-movers-section">
+        <div className="market-section-heading">
+          <div>
+            <p className="dashboard-card-kicker"><Zap size={15} /> FASTEST MOVERS</p>
+            <h2>Top Gainers & Losers</h2>
+            <p>Biggest NSE moves right now · Indicative exchange data</p>
+          </div>
+          {market?.asOf && <span className="dashboard-source-pill">Updated {market.asOf}</span>}
+        </div>
+        <div className="market-movers-grid" aria-label="Top NSE market movers">
+          {renderMovers('Top Gainers', market?.gainers, 'up', gainerSearch, setGainerSearch)}
+          {renderMovers('Top Losers', market?.losers, 'down', loserSearch, setLoserSearch)}
+        </div>
+      </section>
+
+      <section className="dashboard-card market-map-panel">
+        <div className="dashboard-section-title">
+          <div>
+            <p className="dashboard-card-kicker"><Activity size={15} /> MARKET BREADTH & QUICK SCREENS</p>
+            <h2>What the market is doing</h2>
+            <p>Live quote-derived signals across a representative basket of up to 30 tracked stocks.</p>
+          </div>
+          <span className="dashboard-source-pill">Yahoo Finance · NSE symbols</span>
+        </div>
+        {breadthQuotes.error || (!sectorData && sectorsError) ? (
+          <p role="alert" className="dashboard-error">{breadthQuotes.error || sectorsError}</p>
+        ) : (
+          <>
+            <div className="market-breadth-summary">
+              <div className="market-breadth-copy">
+                <span>Tracked basket breadth</span>
+                <strong>{breadthLoading ? 'Loading…' : `${breadthAdvances} advancing`}</strong>
+                <small>{breadthLoading
+                  ? 'Preparing representative NSE basket'
+                  : `${breadthDeclines} declining · ${breadthUnchanged} unchanged · ${trackedQuoteRows.length}/${trackedStocks.length} quotes`}</small>
+              </div>
+              <div
+                className="market-breadth-meter"
+                role="progressbar"
+                aria-label="Advancing share of tracked stock basket"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(breadthAdvancePercent)}
+              >
+                <span style={{ width: `${breadthAdvancePercent}%` }} />
+              </div>
+              <p>{breadthQuotes.asOf ? `Quotes as of ${formatMarketDateTime(breadthQuotes.asOf)}` : 'Quote timestamp unavailable'}</p>
+            </div>
+
+            <div className="market-quick-screen-grid">
+              {[
+                {
+                  title: 'Near 52-week highs',
+                  note: 'Within 5% of the year high',
+                  icon: <ArrowUpRight size={15} />,
+                  stocks: nearHighStocks,
+                  value: (quote) => `${Math.max(0, ((Number(quote.yearHigh) - Number(quote.currentPrice)) / Number(quote.yearHigh)) * 100).toFixed(1)}% from high`,
+                  tone: 'is-positive',
+                },
+                {
+                  title: 'Near 52-week lows',
+                  note: 'Within 5% of the year low',
+                  icon: <ArrowDownRight size={15} />,
+                  stocks: nearLowStocks,
+                  value: (quote) => `${Math.max(0, ((Number(quote.currentPrice) - Number(quote.yearLow)) / Number(quote.yearLow)) * 100).toFixed(1)}% from low`,
+                  tone: 'is-negative',
+                },
+                {
+                  title: 'Trend leaders',
+                  note: 'Price > 50D > 200D, near year high',
+                  icon: <TrendingUp size={15} />,
+                  stocks: trendLeaders,
+                  value: (quote) => formatPercent(quote.changePercent),
+                  tone: 'is-positive',
+                },
+                {
+                  title: 'Volume activity',
+                  note: 'At least 1.5× 20-day average volume',
+                  icon: <Zap size={15} />,
+                  stocks: volumeLeaders,
+                  value: (quote) => `${Number(quote.volumeRatio).toFixed(1)}× avg`,
+                  tone: 'is-warning',
+                },
+              ].map((screen) => (
+                <article className="market-quick-screen" key={screen.title}>
+                  <div className="market-quick-screen-heading">
+                    <span className={`market-quick-screen-icon ${screen.tone}`}>{screen.icon}</span>
+                    <div>
+                      <h3>{screen.title}</h3>
+                      <p>{screen.note}</p>
+                    </div>
+                  </div>
+                  {breadthLoading ? (
+                    <MarketLoader compact label="Loading screen…" />
+                  ) : screen.stocks.length ? (
+                    <div className="market-quick-screen-list">
+                      {screen.stocks.map((stock) => (
+                        <Link to={`/research/${stock.symbol}`} key={stock.symbol}>
+                          <span>{stock.symbol.replace(/\.NS$/, '')}</span>
+                          <strong>{screen.value(stock.quote)}</strong>
+                        </Link>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="market-quick-screen-empty">No matches in the currently tracked basket.</p>
+                  )}
+                </article>
+              ))}
+            </div>
+
+            <div className="market-heatmap-heading">
+              <div>
+                <h3>Stock heatmap</h3>
+                <p>Each tile is a tracked stock’s daily move; select one to open its research page.</p>
+              </div>
+              <div className="market-heatmap-legend"><span className="is-positive" /> Up <span className="is-negative" /> Down</div>
+            </div>
+            <div className="market-heatmap">
+              {sectorEntries.map(([sector]) => {
+                const stocks = trackedQuoteRows.filter((stock) => stock.sector === sector)
+                if (!stocks.length) return null
+                return (
+                  <div className="market-heatmap-sector" key={sector}>
+                    <h4>{sector}</h4>
+                    <div className="market-heatmap-tiles">
+                      {stocks.map((stock) => {
+                        const change = Number(stock.quote.changePercent)
+                        const intensity = Math.min(Math.abs(change), 5) / 5
+                        return (
+                          <Link
+                            to={`/research/${stock.symbol}`}
+                            className="market-heatmap-tile"
+                            key={stock.symbol}
+                            title={`${stock.name} · ${formatPercent(change)}`}
+                            style={{
+                              backgroundColor: change >= 0
+                                ? `rgba(19, 143, 104, ${0.12 + intensity * 0.42})`
+                                : `rgba(208, 74, 82, ${0.12 + intensity * 0.42})`,
+                            }}
+                          >
+                            <strong>{stock.symbol.replace(/\.NS$/, '')}</strong>
+                            <span>{formatPercent(change)}</span>
+                          </Link>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )
+              })}
+              {!trackedQuoteRows.length && breadthLoading && (
+                <MarketLoader compact label="Loading tracked market quotes…" />
+              )}
+              {!trackedQuoteRows.length && !breadthLoading && (
+                <p className="dashboard-empty">Heatmap quotes are not available right now.</p>
+              )}
+            </div>
+            <p className="dashboard-footnote">
+              Screens and breadth cover only this tracked basket, not every NSE-listed stock. 52-week range, averages and volume are calculated from Yahoo Finance daily history; informational signals only.
+            </p>
+          </>
+        )}
+      </section>
+
+      <section className="dashboard-card sector-stock-explorer">
+        <div className="dashboard-section-title">
+          <div>
+            <p className="dashboard-card-kicker"><Activity size={15} /> MARKET → SECTORS → STOCKS</p>
+            <h2>Follow sector leaders</h2>
+            <p>Select a sector to inspect representative stocks and their latest available quotes.</p>
+          </div>
+          <span className="dashboard-source-pill">NSE · Yahoo Finance quotes</span>
+        </div>
+        {sectorsError ? (
+          <p role="alert" className="dashboard-error">{sectorsError}</p>
+        ) : !selectedSectorEntry ? (
+          <MarketLoader compact label="Loading sector map…" />
+        ) : (
+          <div className="sector-stock-layout">
+            <div className="sector-selector" role="list" aria-label="Choose a sector">
+              {sectorEntries.map(([sector]) => {
+                const performance = mappedSectorPerformance.get(sector)
+                const positive = Number(performance?.changePercent) >= 0
+                return (
+                  <button
+                    className={`sector-selector-button ${sector === selectedSectorEntry[0] ? 'is-selected' : ''}`}
+                    key={sector}
+                    type="button"
+                    onClick={() => setSelectedSectorName(sector)}
+                  >
+                    <span>{sector}</span>
+                    <strong className={performance ? positive ? 'is-positive' : 'is-negative' : 'is-muted'}>
+                      {performance ? formatPercent(performance.changePercent) : '—'}
+                    </strong>
+                    <ChevronRight size={15} />
+                  </button>
+                )
+              })}
+            </div>
+            <div className="sector-stock-content">
+              <div className="sector-stock-header">
+                <div>
+                  <h3>{selectedSectorEntry[0]}</h3>
+                  <p>{selectedSectorStocks.length} representative stocks</p>
+                </div>
+                {mappedSectorPerformance.get(selectedSectorEntry[0]) && (
+                  <strong className={Number(mappedSectorPerformance.get(selectedSectorEntry[0]).changePercent) >= 0 ? 'is-positive' : 'is-negative'}>
+                    {formatPercent(mappedSectorPerformance.get(selectedSectorEntry[0]).changePercent)}
+                  </strong>
+                )}
+              </div>
+              {sectorQuotes.loading && <MarketLoader compact label="Loading sector quotes…" />}
+              {sectorQuotes.error && <p role="alert" className="dashboard-error">{sectorQuotes.error}</p>}
+              <div className="sector-stock-list">
+                {selectedSectorStocks.map((stock) => {
+                  const quote = sectorQuotes.quotes[stock.symbol]
+                  const change = Number(quote?.changePercent)
+                  return (
+                    <Link to={`/research/${stock.symbol}`} className="sector-stock-row" key={stock.symbol}>
+                      <span className="sector-stock-monogram">{stock.symbol.replace(/\.NS$/, '').slice(0, 2)}</span>
+                      <span className="sector-stock-name">
+                        <strong>{stock.name}</strong>
+                        <small>{stock.symbol.replace(/\.NS$/, '')}</small>
+                      </span>
+                      <span className="sector-stock-price">{quote ? formatPrice(quote.currentPrice) : '—'}</span>
+                      <strong className={`sector-stock-change ${Number.isFinite(change) ? change >= 0 ? 'is-positive' : 'is-negative' : 'is-muted'}`}>
+                        {quote ? formatPercent(change) : '—'}
+                      </strong>
+                      <ArrowRight size={15} />
+                    </Link>
                   )
                 })}
               </div>
             </div>
-          </>
+          </div>
         )}
       </section>
-    )
-  }
 
-  const visibleSectors = Object.entries(sectorData?.sectors || {}).filter(([sector, constituents]) =>
-    matchesQuery(sectorSearch, sector, ...constituents.flatMap((stock) => [stock.name, stock.symbol]))
-  )
-
-  return (
-    <div className="space-y-7">
-      <section className="flex flex-col justify-between gap-4 rounded-2xl bg-gradient-to-r from-slate-950 via-blue-950 to-indigo-900 p-5 text-white shadow-lg sm:p-7 md:flex-row md:items-center">
-        <div>
-          <p className="text-sm font-semibold uppercase tracking-widest text-blue-200">NSE & BSE market dashboard</p>
-          <h1 className="mt-2 text-3xl font-extrabold">Your market, at a glance</h1>
-          <p className="mt-2 max-w-2xl text-sm text-slate-300">
-            Live indices, intraday movers, company orders, institutional holdings, and sector leaders.
-          </p>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-3">
-          <div
-            className="min-w-32 rounded-xl bg-white/10 px-4 py-2.5 text-center"
-            title="Market data is checked automatically; displayed prices change when the source has a new quote."
-          >
-            <p className="text-xs font-medium text-blue-100">Next price refresh in</p>
-            <p className="font-mono text-lg font-bold tabular-nums">{formatCountdown(secondsUntilRefresh)}</p>
-          </div>
-          <button
-            type="button"
-            onClick={refresh}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white/10 px-4 py-3 text-sm font-semibold text-white transition hover:bg-white/20"
-          >
-            <RefreshCw size={16} />
-            Refresh market data
-          </button>
-        </div>
-      </section>
-
-      <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-        <div className="mb-4 flex items-center justify-between gap-3">
+      <section className="dashboard-card live-news-panel">
+        <div className="dashboard-section-title">
           <div>
-            <h2 className="text-xl font-bold text-gray-900">Live indices</h2>
-            <p className="mt-1 text-sm text-gray-500">Nifty sector and broad-market indices, plus Sensex. Each quote shows its source update time.</p>
+            <p className="dashboard-card-kicker"><Newspaper size={15} /> LIVE NEWS</p>
+            <h2>What’s moving the market</h2>
+            <p>{newsFeed?.source || 'Publisher-sourced market headlines'} · refreshes every 5 minutes</p>
           </div>
-          <span className="text-xs font-medium text-gray-400">NSE · BSE</span>
+          <Link to="/news" className="dashboard-text-link">All news <ArrowRight size={15} /></Link>
         </div>
-        {indicesLoading ? (
-          <MarketLoader compact label="Loading index quotes…" />
-        ) : indicesError ? (
-          <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{indicesError}</p>
+        {newsLoading ? (
+          <MarketLoader compact label="Loading live market headlines…" />
+        ) : newsError ? (
+          <p role="alert" className="dashboard-error">{newsError}</p>
+        ) : liveNewsItems.length === 0 ? (
+          <p className="dashboard-empty">No current headlines are available.</p>
         ) : (
-          <div className="market-ticker-window" role="region" aria-label="Live market indices" tabIndex={0}>
-            <div className="market-ticker-track">
-              {[0, 1].map((copy) => (
-                <div
-                  key={copy}
-                  className="market-ticker-group"
-                  aria-hidden={copy === 1 ? 'true' : undefined}
-                >
-                  {indices.map((index) => {
-                    const change = Number(index.changePercent)
-                    return (
-                      <article key={`${copy}-${index.name}`} className="market-index-card rounded-xl border border-gray-100 bg-gray-50 p-4">
-                        <p className="text-sm font-semibold text-gray-600">{index.name}</p>
-                        <p className="mt-2 text-xl font-extrabold text-gray-900">
-                          {index.isStale ? 'Unavailable' : formatPrice(index.price)}
-                        </p>
-                        <p className={`mt-1 text-sm font-semibold ${index.isStale ? 'text-amber-700' : change >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                          {index.isStale ? 'Quote is stale' : formatPercent(change)}
-                        </p>
-                        <p className="mt-1 text-xs text-gray-400">
-                          Source update: {index.asOf || 'time unavailable'}
-                        </p>
-                      </article>
-                    )
-                  })}
+          <div className="live-news-list">
+            {liveNewsItems.map((item) => (
+              <article className="live-news-row" key={item.id}>
+                <span className="live-news-icon"><Newspaper size={16} /></span>
+                <div className="live-news-copy">
+                  <div className="live-news-meta">
+                    <span>{item.source}</span>
+                    <time><Clock3 size={12} /> {formatMarketDateTime(item.publishedAt)}</time>
+                  </div>
+                  <Link to={`/news/${item.id}`} className="live-news-title">{item.title}</Link>
+                  {item.summary && <p>{item.summary}</p>}
                 </div>
-              ))}
-            </div>
+                <Link to={`/news/${item.id}`} aria-label={`Read ${item.title}`} className="live-news-arrow">
+                  <ArrowRight size={16} />
+                </Link>
+              </article>
+            ))}
           </div>
         )}
       </section>
-      {indices.length > 0 && (
-        <p className="-mt-5 text-right text-xs text-gray-400">
-          NSE indices are from NSE; Sensex is from BSE.
-        </p>
-      )}
-
-      {renderMovers('Top Gainers', market?.gainers, 'up', gainerSearch, setGainerSearch)}
-      {renderMovers('Top Losers', market?.losers, 'down', loserSearch, setLoserSearch)}
-      {market?.asOf && <p className="-mt-5 text-right text-xs text-gray-400">NSE market snapshot: {market.asOf}</p>}
 
       <section className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
         <div className="flex flex-col justify-between gap-4 border-b border-gray-100 p-5 sm:flex-row sm:items-center">
@@ -798,176 +1284,6 @@ const Dashboard = () => {
         )}
       </section>
 
-      <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-        <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <div>
-            <h2 className="text-xl font-bold text-gray-900">Explore sectors</h2>
-            <p className="mt-1 text-sm text-gray-500">Representative listed companies in major NSE sectors.</p>
-          </div>
-          <label className="relative block w-full sm:w-64">
-            <Search className="absolute left-3 top-2.5 text-gray-400" size={17} />
-            <input
-              type="search"
-              placeholder="Search sectors or stocks"
-              value={sectorSearch}
-              onChange={(event) => setSectorSearch(event.target.value)}
-              className="w-full rounded-lg border border-gray-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-            />
-          </label>
-        </div>
-        {sectorsError ? (
-          <p className="rounded-lg bg-red-50 p-4 text-sm text-red-700">{sectorsError}</p>
-        ) : !sectorData ? (
-          <MarketLoader compact label="Loading sector companies…" />
-        ) : visibleSectors.length === 0 ? (
-          <p className="py-6 text-center text-sm text-gray-500">No sectors match that search.</p>
-        ) : (
-          <div className="grid gap-4 md:grid-cols-2">
-            {visibleSectors.map(([sector, constituents]) => (
-              <article key={sector} className="rounded-xl border border-gray-100 p-4">
-                <h3 className="font-bold text-gray-900">{sector}</h3>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {constituents.map((stock) => (
-                    <Link
-                      key={stock.symbol}
-                      to={`/research/${stock.symbol}`}
-                      className="rounded-lg bg-gray-50 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-blue-50 hover:text-blue-700"
-                    >
-                      {stock.name}
-                    </Link>
-                  ))}
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-        <p className="mt-4 text-xs text-gray-400">
-          Sector lists are representative companies, not a complete index constituent list or a performance ranking.
-        </p>
-      </section>
-
-      <section className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
-        <div className="flex flex-col justify-between gap-4 border-b border-gray-100 p-5 sm:flex-row sm:items-center">
-          <div>
-            <h2 className="text-xl font-bold text-gray-900">All NSE listed equities</h2>
-            <p className="mt-1 text-sm text-gray-500">Search the official NSE EQ directory and track the current quote, year-ago price, and today’s volume.</p>
-          </div>
-          <label className="relative block w-full sm:w-80">
-            <Search className="absolute left-3 top-3 text-gray-400" size={18} />
-            <input
-              type="search"
-              placeholder="Search company, symbol, or ISIN"
-              value={stockSearch}
-              onChange={(event) => {
-                setStockSearch(event.target.value)
-                setCurrentPage(1)
-              }}
-              className="w-full rounded-xl border border-gray-200 py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-            />
-          </label>
-        </div>
-        {stocksLoading ? (
-          <MarketLoader label="Loading NSE listed equities…" />
-        ) : stocksError ? (
-          <p className="m-5 rounded-lg bg-red-50 p-4 text-sm text-red-700">{stocksError}</p>
-        ) : filteredStocks.length === 0 ? (
-          <p className="p-8 text-center text-sm text-gray-500">No NSE stocks match that search.</p>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4">
-              <p className="text-xs text-gray-500">
-                Yahoo Finance indicative quotes · {quotesMarketOpen ? 'synchronized with the 1-minute dashboard refresh' : 'market closed · showing latest available quotes'}
-                {quotesAsOf && ` · Last quote ${new Date(quotesAsOf).toLocaleTimeString('en-IN')}`}
-              </p>
-              {quotesLoading && <MarketLoader compact label="Loading page quotes…" />}
-            </div>
-            {quotesError && <p className="mx-5 mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{quotesError}</p>}
-            {Object.keys(quoteErrors).length > 0 && (
-              <p className="mx-5 mt-3 text-xs text-amber-700">
-                Quotes unavailable for {Object.keys(quoteErrors).slice(0, 6).join(', ')}
-                {Object.keys(quoteErrors).length > 6 ? ` and ${Object.keys(quoteErrors).length - 6} more` : ''}.
-              </p>
-            )}
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[900px] text-left text-sm">
-                <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
-                  <tr>
-                    <th className="px-5 py-3 font-semibold">Company</th>
-                    <th className="px-5 py-3 font-semibold">Symbol</th>
-                    <th className="px-5 py-3 font-semibold">Current price</th>
-                    <th className="px-5 py-3 font-semibold">1 year ago</th>
-                    <th className="px-5 py-3 font-semibold">Volume today</th>
-                    <th className="px-5 py-3 font-semibold">Today’s move</th>
-                    <th className="px-5 py-3" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {pageStocks.map((stock) => {
-                    const quote = quotes[stock.symbol]
-                    const movementClass = priceChangeClass(quote?.changePercent)
-                    return (
-                      <tr key={stock.symbol} className="transition hover:bg-blue-50/40">
-                        <td className="px-5 py-3.5 font-medium text-gray-900">{stock.name}</td>
-                        <td className="px-5 py-3.5 font-semibold text-gray-700">{stock.symbol.replace(/\.NS$/, '')}</td>
-                        <td className={`px-5 py-3.5 font-bold ${movementClass}`}>
-                          {quote ? formatPrice(quote.currentPrice) : '—'}
-                        </td>
-                        <td className="px-5 py-3.5 text-gray-600">
-                          {quote?.oneYearAgoPrice !== null && quote?.oneYearAgoPrice !== undefined
-                            ? formatPrice(quote.oneYearAgoPrice)
-                            : '—'}
-                          {quote?.oneYearAgoDate && (
-                            <span className="mt-1 block text-xs text-gray-400">{quote.oneYearAgoDate}</span>
-                          )}
-                        </td>
-                        <td className="px-5 py-3.5 text-gray-600">{formatVolume(quote?.volume)}</td>
-                        <td className={`px-5 py-3.5 font-semibold ${movementClass}`}>
-                          {quote?.changePercent !== null && quote?.changePercent !== undefined
-                            ? formatPercent(quote.changePercent)
-                            : '—'}
-                        </td>
-                        <td className="px-5 py-3.5 text-right">
-                          <Link
-                            to={`/research/${stock.symbol}`}
-                            aria-label={`Open ${stock.name} stock research`}
-                            className="font-semibold text-blue-700 hover:text-blue-900"
-                          >
-                            View
-                          </Link>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <div className="flex flex-col justify-between gap-3 border-t border-gray-100 px-5 py-4 text-sm text-gray-500 sm:flex-row sm:items-center">
-              <span>
-                Showing {pageStart + 1}–{Math.min(pageStart + STOCKS_PER_PAGE, filteredStocks.length)} of {filteredStocks.length} matches
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
-                  disabled={currentPage === 1}
-                  className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-2 font-medium text-gray-700 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <ChevronLeft size={16} /> Previous
-                </button>
-                <span className="px-2">Page {currentPage} of {pageCount}</span>
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))}
-                  disabled={currentPage >= pageCount}
-                  className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-2 font-medium text-gray-700 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  Next <ChevronRight size={16} />
-                </button>
-              </div>
-            </div>
-          </>
-        )}
-      </section>
     </div>
   )
 }

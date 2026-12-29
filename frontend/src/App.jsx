@@ -1,10 +1,12 @@
 import React, { lazy, Suspense, useLayoutEffect, useState } from 'react'
 import { BrowserRouter as Router, Routes, Route, NavLink, Navigate, useNavigate } from 'react-router-dom'
 import { Analytics } from '@vercel/analytics/react'
+import './App.css'
 import {
   Activity,
   ArrowLeft,
   Bookmark,
+  FileText,
   Filter,
   LayoutDashboard,
   MessageCircle,
@@ -44,16 +46,17 @@ const AppShell = () => {
   }
 
   return (
-    <div className="flex min-h-screen bg-slate-50 font-sans text-gray-900">
-      <aside className="fixed hidden h-full w-64 border-r border-slate-800 bg-slate-950 text-slate-300 lg:block">
+    <div className="app-shell flex min-h-screen font-sans text-gray-900">
+      <aside className="app-sidebar fixed hidden h-full w-64 text-slate-300 lg:block">
         <div className="p-6">
-          <div className="mb-8 flex items-center gap-2 text-white">
+          <div className="app-brand mb-8 flex items-center gap-2 text-white">
             <div className="rounded-lg bg-blue-600 p-1.5">
               <TrendingUp size={24} className="text-white" />
             </div>
-            <span className="text-xl font-black tracking-tighter">STOCK INTEL AI</span>
+            <span><strong>Market</strong><small>INTELLIGENCE</small></span>
           </div>
-          <nav className="space-y-1">
+          <p className="app-nav-caption">Workspace</p>
+          <nav className="app-sidebar-nav space-y-1">
             <NavLink
               to="/"
               end
@@ -100,6 +103,17 @@ const AppShell = () => {
               )}
             </NavLink>
             <NavLink
+              to="/announcements"
+              className={({ isActive }) => `group flex items-center gap-3 rounded-xl px-4 py-3 transition ${isActive ? 'bg-slate-800 text-white' : 'hover:bg-slate-800 hover:text-white'}`}
+            >
+              {({ isActive }) => (
+                <>
+                  <FileText size={20} className={isActive ? 'text-blue-400' : 'group-hover:text-blue-400'} />
+                  <span className="text-sm font-semibold">Announcements</span>
+                </>
+              )}
+            </NavLink>
+            <NavLink
               to="/ask"
               className={({ isActive }) => `group flex items-center gap-3 rounded-xl px-4 py-3 transition ${isActive ? 'bg-slate-800 text-white' : 'hover:bg-slate-800 hover:text-white'}`}
             >
@@ -124,17 +138,18 @@ const AppShell = () => {
           </nav>
         </div>
         <div className="absolute bottom-0 w-full p-6">
-          <div className="rounded-2xl border border-slate-700 bg-slate-800 p-4">
-            <p className="mb-1 text-xs font-bold uppercase tracking-widest text-slate-500">Market data</p>
+          <div className="app-sidebar-note rounded-2xl p-4">
+            <p className="mb-1 text-xs font-bold uppercase tracking-widest text-slate-500">Built for open access</p>
             <p className="flex items-center gap-2 text-sm font-bold text-white">
-              <Activity size={15} className="text-green-500" /> Exchange feeds connected
+              <Activity size={15} className="text-emerald-400" /> Public market data
             </p>
+            <p className="mt-2 text-xs text-slate-400">No sign-in or broker connection</p>
           </div>
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col lg:ml-64">
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-gray-100 bg-white/95 px-5 shadow-sm backdrop-blur-xl md:px-8">
+        <header className="app-topbar sticky top-0 z-20 flex h-16 items-center justify-between px-5 md:px-8">
           <button
             type="button"
             onClick={goBack}
@@ -145,8 +160,8 @@ const AppShell = () => {
             <span className="hidden sm:inline">Back</span>
           </button>
           <div className="flex items-center gap-3">
-            <span className="hidden items-center gap-1.5 text-xs font-bold text-gray-400 sm:flex">
-              <Activity size={14} className="text-green-500" /> API: Online
+            <span className="app-data-label hidden items-center gap-1.5 text-xs font-bold sm:flex">
+              <Activity size={14} className="text-emerald-500" /> Public data · No broker
             </span>
             <button
               type="button"
@@ -162,13 +177,14 @@ const AppShell = () => {
 
         <nav
           aria-label="Primary navigation"
-          className="grid grid-cols-2 gap-1 border-b border-gray-100 bg-white px-3 py-2 min-[360px]:grid-cols-3 lg:hidden"
+          className="app-mobile-nav grid grid-cols-2 gap-1 px-3 py-2 min-[360px]:grid-cols-3 lg:hidden"
         >
           {[
             { to: '/', label: 'Dashboard', Icon: LayoutDashboard, end: true },
             { to: '/research', label: 'Research', Icon: Search },
             { to: '/watchlist', label: 'Watchlist', Icon: Bookmark },
             { to: '/scanner', label: 'Screener', Icon: Filter },
+            { to: '/announcements', label: 'Filings', Icon: FileText },
             { to: '/ask', label: 'Ask Me', Icon: MessageCircle },
             { to: '/news', label: 'News', Icon: Newspaper },
           ].map(({ to, label, Icon, end }) => (
@@ -186,7 +202,7 @@ const AppShell = () => {
           ))}
         </nav>
 
-        <main className="mx-auto w-full min-w-0 max-w-7xl p-4 sm:p-5 md:p-8">
+        <main className="app-main mx-auto w-full min-w-0 max-w-7xl p-4 sm:p-5 md:p-8">
           <Suspense fallback={<MarketLoader label="Loading page…" />}>
             <Routes>
               <Route path="/" element={<Dashboard />} />

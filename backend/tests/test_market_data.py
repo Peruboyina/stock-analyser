@@ -95,6 +95,49 @@ class MarketDataTests(unittest.TestCase):
 
         self.assertEqual(quote["asOf"], expected_as_of)
 
+    def test_quote_includes_year_range_trend_and_volume_metrics(self):
+        now = int(datetime.now(timezone.utc).timestamp())
+        timestamps = [now - (204 - index) * 86400 for index in range(205)]
+        closes = [float(value) for value in range(1, 206)]
+        volumes = [value * 100 for value in range(1, 206)]
+        response = Mock()
+        response.json.return_value = {
+            "chart": {
+                "result": [{
+                    "meta": {
+                        "regularMarketPrice": 205,
+                        "regularMarketChangePercent": 1,
+                        "chartPreviousClose": 1,
+                        "regularMarketVolume": 100000,
+                        "regularMarketTime": now,
+                    },
+                    "timestamp": timestamps,
+                    "indicators": {
+                        "quote": [{
+                            "close": closes,
+                            "high": [value + 2 for value in closes],
+                            "low": [value - 2 for value in closes],
+                            "volume": volumes,
+                        }],
+                    },
+                }],
+            },
+        }
+
+        with (
+            patch.object(main.requests, "get", return_value=response),
+            patch.object(main, "_is_stale_market_data", return_value=False),
+            patch.dict(main.DATA_CACHE, {}, clear=True),
+        ):
+            quote = main._get_yahoo_market_quote("RANGE_TEST.NS")
+
+        self.assertEqual(quote["yearHigh"], 207)
+        self.assertEqual(quote["yearLow"], -1)
+        self.assertEqual(quote["sma50"], 180.5)
+        self.assertEqual(quote["sma200"], 105.5)
+        self.assertEqual(quote["averageVolume20"], 19550)
+        self.assertEqual(quote["volumeRatio"], 5.12)
+
     def test_stale_stock_quotes_are_not_returned_as_current(self):
         stale_quote = {
             "symbol": "RELIANCE.NS",
@@ -170,6 +213,81 @@ class MarketDataTests(unittest.TestCase):
         self.assertIsNone(indices_by_name["BSE SENSEX"]["price"])
         self.assertTrue(indices_by_name["BSE SENSEX"]["isStale"])
         self.assertFalse(response["sensexAvailable"])
+
+    def test_market_indices_include_all_nse_indices_for_dashboard(self):
+        sector_names = [
+            "INDIA VIX",
+            "NIFTY BANK",
+            "NIFTY AUTO",
+            "NIFTY FMCG",
+            "NIFTY METAL",
+            "NIFTY ENERGY",
+            "NIFTY REALTY",
+            "NIFTY 50 EQUAL WEIGHT",
+        ]
+        nse_payload = {
+            "timestamp": "29-Dec-2026 10:00",
+            "data": [
+                {
+                    "index": name,
+                    "last": 100,
+                    "variation": 1,
+                    "percentChange": 1,
+                }
+                for name in sector_names
+            ],
+        }
+
+        with (
+            patch.object(main, "_get_nse_data", return_value=nse_payload),
+            patch.object(main, "_is_stale_market_data", return_value=False),
+            patch.object(main, "_get_bse_sensex_quote", return_value=None),
+        ):
+            response = main.get_market_indices()
+
+        actual_names = {item["name"] for item in response["indices"]}
+        self.assertTrue(set(sector_names).issubset(actual_names))
+
+    def test_institutional_flows_normalize_official_cash_market_records(self):
+        payload = [
+            {
+                "category": "DII",
+                "date": "29-Dec-2026",
+                "buyValue": "12,345.67",
+                "sellValue": "11,234.56",
+                "netValue": "1,111.11",
+            },
+            {
+                "category": "FII/FPI",
+                "date": "29-Dec-2026",
+                "buyValue": "9,876.54",
+                "sellValue": "10,987.65",
+                "netValue": "-1,111.11",
+            },
+        ]
+
+        with patch.object(main, "_get_nse_data", return_value=payload):
+            response = main.get_institutional_flows()
+
+        self.assertEqual(response["asOf"], "29-Dec-2026")
+        self.assertEqual([item["category"] for item in response["flows"]], ["DII", "FII/FPI"])
+        self.assertEqual(response["flows"][0]["buyValue"], 12345.67)
+        self.assertEqual(response["flows"][1]["netValue"], -1111.11)
+
+    def test_institutional_flows_reject_malformed_cash_values(self):
+        with (
+            patch.object(main, "_get_nse_data", return_value=[{
+                "category": "DII",
+                "date": "29-Dec-2026",
+                "buyValue": "unknown",
+                "sellValue": "10",
+                "netValue": "-10",
+            }]),
+            self.assertRaises(main.HTTPException) as error,
+        ):
+            main.get_institutional_flows()
+
+        self.assertEqual(error.exception.status_code, 502)
 
 
 if __name__ == "__main__":

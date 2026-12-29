@@ -58,6 +58,7 @@ NSE_TRADING_HOLIDAYS_URL = "https://www.nseindia.com/api/holiday-master?type=tra
 NSE_LARGE_DEALS_URL = "https://www.nseindia.com/api/snapshot-capital-market-largedeal?index=largeDeals"
 NSE_VARIATIONS_URL = "https://www.nseindia.com/api/live-analysis-variations"
 NSE_INDICES_URL = "https://www.nseindia.com/api/allIndices"
+NSE_FII_DII_FLOWS_URL = "https://www.nseindia.com/api/fiidiiTradeReact"
 NSE_ANNOUNCEMENTS_PAGE = "https://www.nseindia.com/companies-listing/corporate-filings-announcements"
 NSE_BULK_DEALS_PAGE = "https://www.nseindia.com/market-data/bulk-deal"
 BSE_BULK_DEALS_PAGE = "https://www.bseindia.com/markets/equity/EQReports/Bulk_Deals"
@@ -383,11 +384,21 @@ def _get_yahoo_market_quote(symbol: str) -> dict[str, Any]:
     quote_history = (indicators.get("quote") or [{}])[0]
     timestamps = result.get("timestamp") or []
     closes = quote_history.get("close") or []
+    highs = quote_history.get("high") or []
+    lows = quote_history.get("low") or []
+    volumes = quote_history.get("volume") or []
     valid_closes = []
     for timestamp, close in zip(timestamps, closes):
         close_price = _finite_float(close)
         if timestamp is not None and close_price is not None:
             valid_closes.append((timestamp, close_price))
+    valid_highs = [value for value in (_finite_float(item) for item in highs) if value is not None]
+    valid_lows = [value for value in (_finite_float(item) for item in lows) if value is not None]
+    valid_volumes = []
+    for item in volumes:
+        normalized_volume = _finite_float(item)
+        if normalized_volume is not None and normalized_volume >= 0:
+            valid_volumes.append(int(normalized_volume))
 
     current_price = _finite_float(metadata.get("regularMarketPrice"))
     if current_price is None and valid_closes:
@@ -412,9 +423,19 @@ def _get_yahoo_market_quote(symbol: str) -> dict[str, Any]:
         volume = int(volume) if volume is not None else None
     except (TypeError, ValueError):
         volume = None
+    if volume is None and valid_volumes:
+        volume = valid_volumes[-1]
     if volume is None:
-        volumes = quote_history.get("volume") or []
         volume = next((int(value) for value in reversed(volumes) if value is not None), None)
+    average_volume_20 = (
+        sum(valid_volumes[-20:]) / len(valid_volumes[-20:])
+        if valid_volumes
+        else None
+    )
+    volume_ratio = volume / average_volume_20 if volume is not None and average_volume_20 else None
+    closing_prices = [close for _, close in valid_closes]
+    sma_50 = sum(closing_prices[-50:]) / 50 if len(closing_prices) >= 50 else None
+    sma_200 = sum(closing_prices[-200:]) / 200 if len(closing_prices) >= 200 else None
 
     one_year_price = _finite_float(metadata.get("chartPreviousClose"))
     if one_year_price is None and valid_closes:
@@ -446,6 +467,12 @@ def _get_yahoo_market_quote(symbol: str) -> dict[str, Any]:
         "previousClose": round(previous_close, 2) if previous_close is not None else None,
         "changePercent": round(change_percent, 2) if change_percent is not None else None,
         "volume": volume,
+        "averageVolume20": round(average_volume_20, 2) if average_volume_20 is not None else None,
+        "volumeRatio": round(volume_ratio, 2) if volume_ratio is not None else None,
+        "yearHigh": round(max(valid_highs), 2) if valid_highs else None,
+        "yearLow": round(min(valid_lows), 2) if valid_lows else None,
+        "sma50": round(sma_50, 2) if sma_50 is not None else None,
+        "sma200": round(sma_200, 2) if sma_200 is not None else None,
         "oneYearAgoPrice": round(one_year_price, 2) if one_year_price is not None else None,
         "oneYearAgoDate": one_year_date.isoformat() if one_year_date else None,
         "asOf": as_of,
@@ -1316,10 +1343,6 @@ def get_market_indices():
 
     index_as_of = payload.get("timestamp")
     indices_stale = _is_stale_market_data(index_as_of)
-    priority = {
-        "NIFTY 50", "NIFTY NEXT 50", "NIFTY BANK", "NIFTY IT",
-        "NIFTY AUTO", "NIFTY PHARMA", "NIFTY MIDCAP 100", "NIFTY SMALLCAP 100",
-    }
     indices = [
         {
             "name": item.get("index"),
@@ -1331,7 +1354,9 @@ def get_market_indices():
             "source": "NSE",
         }
         for item in payload["data"]
-        if isinstance(item, dict) and item.get("index") in priority
+        if isinstance(item, dict)
+        and isinstance(item.get("index"), str)
+        and item["index"].strip()
     ]
 
     try:
@@ -1352,6 +1377,59 @@ def get_market_indices():
         "asOf": index_as_of,
         "indices": indices,
         "sensexAvailable": sensex is not None and not sensex["isStale"],
+    }
+
+
+@app.get("/api/market/institutional-flows")
+def get_institutional_flows():
+    payload = _get_nse_data("fii-dii-flows", NSE_FII_DII_FLOWS_URL, 300)
+    if not isinstance(payload, list):
+        raise HTTPException(status_code=502, detail="NSE returned invalid FII/DII flow data.")
+
+    category_names = {
+        "fii/fpi": "FII/FPI",
+        "dii": "DII",
+    }
+    flows = []
+    for item in payload:
+        if not isinstance(item, dict):
+            continue
+        category = category_names.get(str(item.get("category", "")).strip().lower())
+        if not category:
+            continue
+        try:
+            buy_value = float(str(item["buyValue"]).replace(",", ""))
+            sell_value = float(str(item["sellValue"]).replace(",", ""))
+            net_value = float(str(item["netValue"]).replace(",", ""))
+        except (KeyError, TypeError, ValueError) as error:
+            raise HTTPException(
+                status_code=502,
+                detail="NSE returned invalid FII/DII flow values.",
+            ) from error
+
+        if not all(isfinite(value) for value in (buy_value, sell_value, net_value)):
+            raise HTTPException(status_code=502, detail="NSE returned invalid FII/DII flow values.")
+
+        flow_date = str(item.get("date") or item.get("tradeDate") or "")
+        if not flow_date:
+            raise HTTPException(status_code=502, detail="NSE returned FII/DII flows without a report date.")
+
+        flows.append({
+            "category": category,
+            "date": flow_date,
+            "buyValue": buy_value,
+            "sellValue": sell_value,
+            "netValue": net_value,
+        })
+
+    if not flows:
+        raise HTTPException(status_code=502, detail="NSE returned no FII/DII cash-market flow records.")
+
+    return {
+        "source": "NSE provisional cash-market data",
+        "sourceUrl": "https://www.nseindia.com/reports/fii-dii",
+        "asOf": max((item["date"] for item in flows), default=""),
+        "flows": flows,
     }
 
 
