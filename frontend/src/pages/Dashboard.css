@@ -178,7 +178,7 @@
 }
 
 .market-index-track.is-moving {
-  animation: market-index-ticker 70s linear infinite;
+  animation: market-index-ticker 200s linear infinite;
   will-change: transform;
 }
 

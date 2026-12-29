@@ -1,4 +1,7 @@
 import unittest
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from unittest.mock import Mock, patch
 
@@ -6,6 +9,48 @@ from app import main
 
 
 class MarketDataTests(unittest.TestCase):
+    def test_independent_nse_cache_fetches_run_concurrently(self):
+        response = Mock()
+        response.json.return_value = {"data": []}
+        activity = {"active": 0, "maximum": 0}
+        activity_lock = threading.Lock()
+
+        def fetch(*args, **kwargs):
+            with activity_lock:
+                activity["active"] += 1
+                activity["maximum"] = max(activity["maximum"], activity["active"])
+            time.sleep(0.05)
+            with activity_lock:
+                activity["active"] -= 1
+            return response
+
+        with (
+            patch.object(main.requests, "get", side_effect=fetch),
+            patch.dict(main.DATA_CACHE, {}, clear=True),
+            ThreadPoolExecutor(max_workers=2) as executor,
+        ):
+            list(executor.map(
+                lambda cache_key: main._get_nse_data(cache_key, "https://nse.example.test", 60),
+                ["independent-a", "independent-b"],
+            ))
+
+        self.assertEqual(activity["maximum"], 2)
+
+    def test_concurrent_nse_requests_for_same_key_share_cached_fetch(self):
+        response = Mock()
+        response.json.return_value = {"data": []}
+        with (
+            patch.object(main.requests, "get", return_value=response) as request,
+            patch.dict(main.DATA_CACHE, {}, clear=True),
+            ThreadPoolExecutor(max_workers=2) as executor,
+        ):
+            list(executor.map(
+                lambda _: main._get_nse_data("shared-key", "https://nse.example.test", 60),
+                range(2),
+            ))
+
+        self.assertEqual(request.call_count, 1)
+
     def test_announcement_window_covers_weekend_and_exchange_holiday(self):
         now = datetime(2026, 1, 27, 8, 0, tzinfo=main.INDIA_TIMEZONE)
         holidays = {date(2026, 1, 26)}
@@ -247,6 +292,44 @@ class MarketDataTests(unittest.TestCase):
 
         actual_names = {item["name"] for item in response["indices"]}
         self.assertTrue(set(sector_names).issubset(actual_names))
+
+    def test_market_news_feed_does_not_fetch_each_article_page_for_images(self):
+        article = {
+            "id": "news-test",
+            "title": "Market update",
+            "summary": "Market news summary",
+            "url": "https://economictimes.indiatimes.com/markets/example",
+            "source": "Economic Times",
+        }
+
+        with (
+            patch.object(main, "_get_market_news_feed", return_value=[article]),
+            patch.object(main, "_get_news_stock_names", return_value={}),
+            patch.object(main, "_get_market_news_image", side_effect=AssertionError("unexpected image request")),
+        ):
+            response = main.get_market_news(symbols=[])
+
+        self.assertEqual(len(response["market"]), 1)
+        self.assertIsNone(response["market"][0]["image"])
+
+    def test_institutional_holdings_limits_scrapes_to_tracked_large_caps(self):
+        def snapshot(symbol):
+            return {
+                "symbol": symbol,
+                "fiis": {"latestQuarter": "2026-09-30", "changePercentagePoints": 0.5},
+                "diis": {"latestQuarter": "2026-09-30", "changePercentagePoints": 0.2},
+            }
+
+        with (
+            patch.object(main, "_get_nse_equities", return_value=[]),
+            patch.object(main, "_get_shareholding_snapshot", side_effect=snapshot) as snapshot_mock,
+            patch.object(main, "_get_daily_bulk_block_deals", return_value=[]),
+            patch.object(main, "_get_nse_disclosed_deals", return_value={"asOf": None, "items": []}),
+        ):
+            response = main.get_institutional_holdings()
+
+        self.assertEqual(snapshot_mock.call_count, 8)
+        self.assertEqual(len(response["fiiBuying"]), 8)
 
     def test_institutional_flows_normalize_official_cash_market_records(self):
         payload = [

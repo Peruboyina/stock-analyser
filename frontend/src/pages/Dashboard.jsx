@@ -1106,7 +1106,7 @@ const Dashboard = () => {
           <div>
             <h2 className="text-xl font-bold text-gray-900">FII & DII activity</h2>
             <p className="mt-1 text-sm text-gray-500">
-              Quarterly shareholding changes plus publicly disclosed NSE bulk/block deals. NSE does not publish a complete per-stock FII/DII trade ledger.
+              Quarterly ownership changes for 8 large-cap stocks plus publicly disclosed bulk/block deals. NSE does not publish a complete per-stock FII/DII trade ledger.
             </p>
           </div>
           <label className="relative block w-full md:w-64">

@@ -68,6 +68,7 @@ SCREENER_COMPANY_URL = "https://www.screener.in/company/"
 MARKET_NEWS_RSS_URL = "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms"
 DATA_CACHE: dict[str, tuple[float, Any]] = {}
 DATA_CACHE_LOCK = threading.Lock()
+DATA_REQUEST_LOCKS: dict[str, threading.Lock] = {}
 INDIA_TIMEZONE = timezone(timedelta(hours=5, minutes=30))
 MARKET_OPEN_TIME = datetime_time(9, 15)
 MARKET_CLOSE_TIME = datetime_time(15, 30)
@@ -168,6 +169,13 @@ def _get_nse_data(
         cached = DATA_CACHE.get(cache_key)
         if cached and cached[0] > now:
             return cached[1]
+        request_lock = DATA_REQUEST_LOCKS.setdefault(cache_key, threading.Lock())
+
+    with request_lock:
+        with DATA_CACHE_LOCK:
+            cached = DATA_CACHE.get(cache_key)
+            if cached and cached[0] > time.monotonic():
+                return cached[1]
 
         try:
             response = requests.get(url, headers=NSE_HEADERS, timeout=20)
@@ -189,8 +197,9 @@ def _get_nse_data(
         else:
             data = response.text
 
-        DATA_CACHE[cache_key] = (time.monotonic() + cache_seconds, data)
-        return data
+        with DATA_CACHE_LOCK:
+            DATA_CACHE[cache_key] = (time.monotonic() + cache_seconds, data)
+    return data
 
 
 def _get_cached_html(cache_key: str, url: str, cache_seconds: int) -> str:
@@ -204,7 +213,7 @@ def _get_cached_html(cache_key: str, url: str, cache_seconds: int) -> str:
         response = requests.get(
             url,
             headers={"User-Agent": NSE_HEADERS["User-Agent"]},
-            timeout=20,
+            timeout=12,
         )
         response.raise_for_status()
     except requests.RequestException as error:
@@ -1450,16 +1459,7 @@ def get_market_news(symbols: list[str] = Query(default=[], max_length=30)):
             market_news.append((article, []))
 
     selected_articles = watchlist_news[:12] + market_news[:18]
-    image_urls = list(dict.fromkeys(article["url"] for article, _ in selected_articles))
-    with ThreadPoolExecutor(max_workers=8) as executor:
-        images = dict(zip(image_urls, executor.map(_get_market_news_image, image_urls)))
-
-    decorate = lambda entry: _decorate_market_news(
-        entry[0],
-        entry[1],
-        stock_names,
-        images.get(entry[0]["url"]),
-    )
+    decorate = lambda entry: _decorate_market_news(entry[0], entry[1], stock_names, None)
     return {
         "source": "The Economic Times RSS",
         "asOf": datetime.now(INDIA_TIMEZONE).isoformat(),
@@ -1524,14 +1524,7 @@ def get_market_sectors():
 
 @app.get("/api/market/institutional-holdings")
 def get_institutional_holdings():
-    sector_stocks = [
-        f"{symbol}.NS"
-        for symbols in SECTOR_STOCKS.values()
-        for symbol in symbols
-    ]
-    symbols = list(dict.fromkeys(
-        [stock["symbol"] for stock in POPULAR_STOCKS] + sector_stocks
-    ))
+    symbols = [stock["symbol"] for stock in POPULAR_STOCKS[:8]]
     stock_names = {
         stock["symbol"]: stock["name"]
         for stock in _get_nse_equities()
@@ -1539,11 +1532,13 @@ def get_institutional_holdings():
     snapshots = []
     unavailable = []
 
-    with ThreadPoolExecutor(max_workers=6) as executor:
+    with ThreadPoolExecutor(max_workers=10) as executor:
         futures = {
             executor.submit(_get_shareholding_snapshot, symbol): symbol
             for symbol in symbols
         }
+        daily_deals_future = executor.submit(_get_daily_bulk_block_deals)
+        nse_deals_future = executor.submit(_get_nse_disclosed_deals)
         for future, symbol in futures.items():
             try:
                 snapshots.append(future.result())
@@ -1567,7 +1562,7 @@ def get_institutional_holdings():
         dii_items.append({**base, **snapshot["diis"]})
 
     try:
-        daily_deals = _get_daily_bulk_block_deals()
+        daily_deals = daily_deals_future.result()
         daily_deals_status = {
             "available": True,
             "source": "BSE bulk/block deal feed",
@@ -1592,7 +1587,7 @@ def get_institutional_holdings():
         }
 
     try:
-        nse_deals = _get_nse_disclosed_deals()
+        nse_deals = nse_deals_future.result()
         nse_deals_status = {
             "available": True,
             "source": "NSE bulk/block deal disclosures",
@@ -1616,7 +1611,7 @@ def get_institutional_holdings():
         }
 
     return {
-        "source": "Screener.in shareholding patterns",
+        "source": "Screener.in shareholding patterns for 8 tracked large-cap stocks",
         "sourceUrl": "https://www.screener.in/",
         "asOf": max(
             (item["latestQuarter"] for item in fii_items),
