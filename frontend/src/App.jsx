@@ -1,10 +1,11 @@
 import React, { lazy, Suspense, useLayoutEffect, useState } from 'react'
-import { BrowserRouter as Router, Routes, Route, NavLink, Navigate, useNavigate } from 'react-router-dom'
+import { BrowserRouter as Router, Routes, Route, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { Analytics } from '@vercel/analytics/react'
 import './App.css'
 import {
   Activity,
   ArrowLeft,
+  ArrowRight,
   Bookmark,
   FileText,
   Filter,
@@ -26,11 +27,48 @@ const Scanner = lazy(() => import('./pages/Scanner'))
 const MarketNews = lazy(() => import('./pages/MarketNews'))
 const AskMe = lazy(() => import('./pages/AskMe'))
 
+const NAV_GROUPS = [
+  {
+    label: 'Overview',
+    items: [
+      { to: '/', label: 'Market dashboard', mobileLabel: 'Markets', Icon: LayoutDashboard, end: true },
+    ],
+  },
+  {
+    label: 'Market activity',
+    items: [
+      { to: '/scanner', label: 'Stock screener', mobileLabel: 'Screener', Icon: Filter },
+      { to: '/news', label: 'Market news', mobileLabel: 'News', Icon: Newspaper },
+      { to: '/announcements', label: 'Company filings', mobileLabel: 'Filings', Icon: FileText },
+    ],
+  },
+  {
+    label: 'Research',
+    items: [
+      { to: '/research', label: 'Stock research', mobileLabel: 'Research', Icon: Search },
+      { to: '/watchlist', label: 'Watchlist', mobileLabel: 'Watchlist', Icon: Bookmark },
+    ],
+  },
+  {
+    label: 'Tools',
+    items: [
+      { to: '/ask', label: 'AI assistant', mobileLabel: 'Ask AI', Icon: MessageCircle },
+    ],
+  },
+]
+
 const AppShell = () => {
   const navigate = useNavigate()
+  const location = useLocation()
   const [theme, setTheme] = useState(() => (
-    localStorage.getItem('stock-intelligence-theme') === 'dark' ? 'dark' : 'light'
+    localStorage.getItem('stock-intelligence-theme') === 'light' ? 'light' : 'dark'
   ))
+  const [symbolSearch, setSymbolSearch] = useState('')
+  const pageTitle = location.pathname.startsWith('/research')
+    ? 'Stock research'
+    : NAV_GROUPS.flatMap((group) => group.items)
+      .find((item) => item.to !== '/' && location.pathname.startsWith(item.to))?.label
+      || 'Market dashboard'
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -45,6 +83,14 @@ const AppShell = () => {
     }
   }
 
+  const searchStock = (event) => {
+    event.preventDefault()
+    const symbol = symbolSearch.trim().toUpperCase()
+    if (!symbol) return
+    navigate(`/research/${encodeURIComponent(symbol.includes('.') ? symbol : `${symbol}.NS`)}`)
+    setSymbolSearch('')
+  }
+
   return (
     <div className="app-shell flex min-h-screen font-sans text-gray-900">
       <aside className="app-sidebar fixed hidden h-full w-64 text-slate-300 lg:block">
@@ -55,89 +101,28 @@ const AppShell = () => {
             </div>
             <span><strong>Market</strong><small>INTELLIGENCE</small></span>
           </div>
-          <p className="app-nav-caption">Workspace</p>
-          <nav className="app-sidebar-nav space-y-1">
-            <NavLink
-              to="/"
-              end
-              className={({ isActive }) => `group flex items-center gap-3 rounded-xl px-4 py-3 transition ${isActive ? 'bg-slate-800 text-white' : 'hover:bg-slate-800 hover:text-white'}`}
-            >
-              {({ isActive }) => (
-                <>
-                  <LayoutDashboard size={20} className={isActive ? 'text-blue-400' : 'group-hover:text-blue-400'} />
-                  <span className="text-sm font-semibold">Dashboard</span>
-                </>
-              )}
-            </NavLink>
-            <NavLink
-              to="/research"
-              className={({ isActive }) => `group flex items-center gap-3 rounded-xl px-4 py-3 transition ${isActive ? 'bg-slate-800 text-white' : 'hover:bg-slate-800 hover:text-white'}`}
-            >
-              {({ isActive }) => (
-                <>
-                  <Search size={20} className={isActive ? 'text-blue-400' : 'group-hover:text-blue-400'} />
-                  <span className="text-sm font-semibold">Stock Research</span>
-                </>
-              )}
-            </NavLink>
-            <NavLink
-              to="/watchlist"
-              className={({ isActive }) => `group flex items-center gap-3 rounded-xl px-4 py-3 transition ${isActive ? 'bg-slate-800 text-white' : 'hover:bg-slate-800 hover:text-white'}`}
-            >
-              {({ isActive }) => (
-                <>
-                  <Bookmark size={20} className={isActive ? 'text-blue-400' : 'group-hover:text-blue-400'} />
-                  <span className="text-sm font-semibold">My Watchlist</span>
-                </>
-              )}
-            </NavLink>
-            <NavLink
-              to="/scanner"
-              className={({ isActive }) => `group flex items-center gap-3 rounded-xl px-4 py-3 transition ${isActive ? 'bg-slate-800 text-white' : 'hover:bg-slate-800 hover:text-white'}`}
-            >
-              {({ isActive }) => (
-                <>
-                  <Filter size={20} className={isActive ? 'text-blue-400' : 'group-hover:text-blue-400'} />
-                  <span className="text-sm font-semibold">Stock Scanner</span>
-                </>
-              )}
-            </NavLink>
-            <NavLink
-              to="/announcements"
-              className={({ isActive }) => `group flex items-center gap-3 rounded-xl px-4 py-3 transition ${isActive ? 'bg-slate-800 text-white' : 'hover:bg-slate-800 hover:text-white'}`}
-            >
-              {({ isActive }) => (
-                <>
-                  <FileText size={20} className={isActive ? 'text-blue-400' : 'group-hover:text-blue-400'} />
-                  <span className="text-sm font-semibold">Announcements</span>
-                </>
-              )}
-            </NavLink>
-            <NavLink
-              to="/ask"
-              className={({ isActive }) => `group flex items-center gap-3 rounded-xl px-4 py-3 transition ${isActive ? 'bg-slate-800 text-white' : 'hover:bg-slate-800 hover:text-white'}`}
-            >
-              {({ isActive }) => (
-                <>
-                  <MessageCircle size={20} className={isActive ? 'text-blue-400' : 'group-hover:text-blue-400'} />
-                  <span className="text-sm font-semibold">Ask Me</span>
-                </>
-              )}
-            </NavLink>
-            <NavLink
-              to="/news"
-              className={({ isActive }) => `group flex items-center gap-3 rounded-xl px-4 py-3 transition ${isActive ? 'bg-slate-800 text-white' : 'hover:bg-slate-800 hover:text-white'}`}
-            >
-              {({ isActive }) => (
-                <>
-                  <Newspaper size={20} className={isActive ? 'text-blue-400' : 'group-hover:text-blue-400'} />
-                  <span className="text-sm font-semibold">Market News</span>
-                </>
-              )}
-            </NavLink>
+          <nav className="app-sidebar-nav" aria-label="Workspace">
+            {NAV_GROUPS.map((group) => (
+              <div className="app-nav-group" key={group.label}>
+                <p className="app-nav-caption">{group.label}</p>
+                <div className="app-nav-links">
+                  {group.items.map(({ to, label, Icon, end }) => (
+                    <NavLink
+                      key={to}
+                      to={to}
+                      end={end}
+                      className={({ isActive }) => `app-nav-link group ${isActive ? 'is-active' : ''}`}
+                    >
+                      <Icon size={18} />
+                      <span>{label}</span>
+                    </NavLink>
+                  ))}
+                </div>
+              </div>
+            ))}
           </nav>
         </div>
-        <div className="absolute bottom-0 w-full p-6">
+        <div className="app-sidebar-footer p-6">
           <div className="app-sidebar-note rounded-2xl p-4">
             <p className="mb-1 text-xs font-bold uppercase tracking-widest text-slate-500">Built for open access</p>
             <p className="flex items-center gap-2 text-sm font-bold text-white">
@@ -149,24 +134,38 @@ const AppShell = () => {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col lg:ml-64">
-        <header className="app-topbar sticky top-0 z-20 flex h-16 items-center justify-between px-5 md:px-8">
-          <button
-            type="button"
-            onClick={goBack}
-            className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-gray-600 transition hover:bg-gray-100 hover:text-gray-900"
-            aria-label="Go back"
-          >
-            <ArrowLeft size={18} />
-            <span className="hidden sm:inline">Back</span>
-          </button>
-          <div className="flex items-center gap-3">
+        <header className="app-topbar sticky top-0 z-20">
+          <div className="app-topbar-context">
+            <button type="button" onClick={goBack} className="app-back-button" aria-label="Go back">
+              <ArrowLeft size={18} />
+            </button>
+            <div>
+              <span className="app-topbar-kicker">INDIAN MARKETS</span>
+              <strong>{pageTitle}</strong>
+            </div>
+          </div>
+          <form className="app-symbol-search" role="search" onSubmit={searchStock}>
+            <Search size={17} aria-hidden="true" />
+            <label className="sr-only" htmlFor="global-stock-search">Search an NSE stock symbol</label>
+            <input
+              id="global-stock-search"
+              value={symbolSearch}
+              onChange={(event) => setSymbolSearch(event.target.value)}
+              placeholder="Search NSE symbol · RELIANCE"
+              autoComplete="off"
+            />
+            <button type="submit" aria-label="Search stock">
+              <ArrowRight size={16} />
+            </button>
+          </form>
+          <div className="app-topbar-actions">
             <span className="app-data-label hidden items-center gap-1.5 text-xs font-bold sm:flex">
-              <Activity size={14} className="text-emerald-500" /> Public data · No broker
+              <Activity size={14} className="text-emerald-500" /> NSE · BSE DATA
             </span>
             <button
               type="button"
               onClick={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')}
-              className="rounded-lg border border-gray-200 p-2 text-gray-600 transition hover:bg-gray-100 hover:text-gray-900"
+              className="app-theme-button"
               aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
               title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
             >
@@ -177,27 +176,17 @@ const AppShell = () => {
 
         <nav
           aria-label="Primary navigation"
-          className="app-mobile-nav grid grid-cols-2 gap-1 px-3 py-2 min-[360px]:grid-cols-3 lg:hidden"
+          className="app-mobile-nav lg:hidden"
         >
-          {[
-            { to: '/', label: 'Dashboard', Icon: LayoutDashboard, end: true },
-            { to: '/research', label: 'Research', Icon: Search },
-            { to: '/watchlist', label: 'Watchlist', Icon: Bookmark },
-            { to: '/scanner', label: 'Screener', Icon: Filter },
-            { to: '/announcements', label: 'Filings', Icon: FileText },
-            { to: '/ask', label: 'Ask Me', Icon: MessageCircle },
-            { to: '/news', label: 'News', Icon: Newspaper },
-          ].map(({ to, label, Icon, end }) => (
+          {NAV_GROUPS.flatMap((group) => group.items).map(({ to, mobileLabel, Icon, end }) => (
             <NavLink
               key={to}
               to={to}
               end={end}
-              className={({ isActive }) => `inline-flex min-w-0 items-center justify-center gap-1.5 rounded-lg px-1.5 py-2.5 text-[11px] font-semibold transition min-[360px]:text-xs ${
-                isActive ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-              }`}
+              className={({ isActive }) => `app-mobile-link ${isActive ? 'is-active' : ''}`}
             >
               <Icon size={15} />
-              {label}
+              <span>{mobileLabel}</span>
             </NavLink>
           ))}
         </nav>

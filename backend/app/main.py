@@ -1826,7 +1826,9 @@ def get_stock_updates(symbol: str):
 def get_stock_detail(symbol: str):
     try:
         ticker = yf.Ticker(symbol)
-        hist = ticker.history(period="6mo")
+        hist = ticker.history(period="6mo").dropna(
+            subset=["Open", "High", "Low", "Close", "Volume"]
+        )
         if hist.empty:
             raise HTTPException(status_code=404, detail="Stock data not found")
 

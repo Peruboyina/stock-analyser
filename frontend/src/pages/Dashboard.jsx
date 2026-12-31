@@ -485,7 +485,7 @@ const Dashboard = () => {
   })
 
   return (
-    <div className="dashboard-page space-y-7">
+    <div className="dashboard-page flex flex-col gap-5">
       <header className="dashboard-heading">
         <div>
           <p className="dashboard-eyebrow"><span className="dashboard-eyebrow-dot" /> NSE · BSE MARKET PULSE</p>

@@ -202,6 +202,29 @@ class MarketDataTests(unittest.TestCase):
         self.assertEqual(response["quoteErrors"][0]["symbol"], "RELIANCE.NS")
         self.assertEqual(response["refreshAfterSeconds"], 60)
 
+    def test_stock_detail_skips_incomplete_history_candles(self):
+        history = main.pd.DataFrame(
+            {
+                "Open": [10.0, 11.0, float("nan")],
+                "High": [11.0, 12.0, float("nan")],
+                "Low": [9.0, 10.0, float("nan")],
+                "Close": [10.5, 11.5, float("nan")],
+                "Volume": [1000, 1200, 0],
+            },
+            index=main.pd.date_range("2026-12-28", periods=3),
+        )
+        ticker = Mock()
+        ticker.history.return_value = history
+        ticker.info = {}
+        ticker.quarterly_financials = main.pd.DataFrame()
+
+        with patch.object(main.yf, "Ticker", return_value=ticker):
+            result = main.get_stock_detail("TEST.NS")
+
+        self.assertEqual(result["currentPrice"], 11.5)
+        self.assertEqual(len(result["chartData"]), 2)
+        main.json.dumps(result, allow_nan=False)
+
     def test_stock_quotes_keep_slow_refresh_when_market_is_closed(self):
         with patch.object(main, "_is_indian_market_open", return_value=False):
             response = main.get_stock_quotes([])

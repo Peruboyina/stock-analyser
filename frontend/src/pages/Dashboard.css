@@ -648,14 +648,96 @@
 }
 
 html[data-theme="dark"] .dashboard-page {
-  --dash-panel: #111d2e;
-  --dash-panel-soft: #172438;
-  --dash-border: #27354a;
-  --dash-ink: #e5edf7;
-  --dash-muted: #9baac0;
-  --dash-blue: #8db4ff;
-  --dash-green: #6bd3a4;
-  --dash-red: #ff8790;
+  --dash-panel: #101a29;
+  --dash-panel-soft: #131f30;
+  --dash-border: #253348;
+  --dash-ink: #e6edf7;
+  --dash-muted: #91a1b7;
+  --dash-blue: #84b2ff;
+  --dash-green: #48d6a0;
+  --dash-red: #ff7885;
+  color: var(--dash-ink);
+}
+
+html[data-theme="dark"] .dashboard-page > header {
+  border-bottom: 1px solid #202d40;
+  padding-bottom: 18px;
+}
+
+html[data-theme="dark"] .dashboard-card,
+html[data-theme="dark"] .market-stat-card,
+html[data-theme="dark"] .dashboard-page > section:not(.market-stat-grid):not(.market-flow-grid):not(.market-movers-grid) {
+  border-color: var(--dash-border);
+  background: linear-gradient(145deg, #111d2d, #0e1826);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 14%);
+}
+
+html[data-theme="dark"] .market-stat-card {
+  border-radius: 12px;
+}
+
+html[data-theme="dark"] .market-index-heading h2 {
+  color: var(--dash-ink);
+}
+
+html[data-theme="dark"] .market-stat-topline,
+html[data-theme="dark"] .market-index-heading p {
+  color: var(--dash-muted);
+}
+
+html[data-theme="dark"] .market-stat-icon {
+  background: #14372f;
+  color: var(--dash-green);
+}
+
+html[data-theme="dark"] .market-stat-icon.is-negative {
+  background: #3a202b;
+  color: var(--dash-red);
+}
+
+html[data-theme="dark"] .market-index-heading > span,
+html[data-theme="dark"] .dashboard-source-pill {
+  border-color: var(--dash-border);
+  background: #131f30;
+  color: #a1b0c4;
+}
+
+html[data-theme="dark"] .market-index-scroller::-webkit-scrollbar-track {
+  background: #1a2739;
+}
+
+html[data-theme="dark"] .market-index-scroller::-webkit-scrollbar-thumb {
+  background: #46566e;
+}
+
+html[data-theme="dark"] .mover-card-heading input {
+  border-color: var(--dash-border);
+  background: #0c1624;
+  color: var(--dash-ink);
+}
+
+html[data-theme="dark"] .mover-marker {
+  background: #14372f;
+}
+
+html[data-theme="dark"] .sector-pulse-track {
+  background: #202e40;
+}
+
+html[data-theme="dark"] .institutional-flow-icon {
+  background: #1a2b42;
+  color: #9bbcff;
+}
+
+html[data-theme="dark"] .dashboard-refresh-button {
+  border-color: #2c3d54;
+  background: #131f30;
+  color: #c7d5e8;
+}
+
+html[data-theme="dark"] .dashboard-refresh-button:hover {
+  border-color: #49658c;
+  background: #18283c;
 }
 
 html[data-theme="dark"] .dashboard-eyebrow,
