@@ -59,27 +59,44 @@ const Watchlist = () => {
     if (!symbols.length) return undefined
 
     const controller = new AbortController()
-    Promise.all(symbols.map(async (symbol) => {
-      try {
-        const { data } = await axios.get(
-          `${API_BASE_URL}/api/stock/${encodeURIComponent(symbol)}/updates`,
-          { signal: controller.signal }
-        )
-        return [symbol, { items: data.items || [], error: '' }]
-      } catch (error) {
-        if (axios.isCancel(error)) return [symbol, null]
-        return [
-          symbol,
-          { items: [], error: error.response?.data?.detail || 'Unable to load company updates.' },
-        ]
-      }
-    })).then((entries) => {
-      if (!controller.signal.aborted) {
-        setUpdates(Object.fromEntries(entries.filter(([, value]) => value)))
-      }
-    })
+    let requestInFlight = false
+    const loadUpdates = () => {
+      if (requestInFlight || controller.signal.aborted) return
+      requestInFlight = true
+      Promise.all(symbols.map(async (symbol) => {
+        try {
+          const { data } = await axios.get(
+            `${API_BASE_URL}/api/stock/${encodeURIComponent(symbol)}/updates`,
+            { signal: controller.signal }
+          )
+          return [symbol, { items: data.items || [], error: '' }]
+        } catch (error) {
+          if (axios.isCancel(error)) return [symbol, null]
+          return [
+            symbol,
+            { items: [], error: error.response?.data?.detail || 'Unable to load company updates.' },
+          ]
+        }
+      })).then((entries) => {
+        if (!controller.signal.aborted) {
+          setUpdates(Object.fromEntries(entries.filter(([, value]) => value)))
+        }
+      }).finally(() => {
+        requestInFlight = false
+      })
+    }
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') loadUpdates()
+    }
+    loadUpdates()
+    const updatesTimer = window.setInterval(loadUpdates, 300000)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
 
-    return () => controller.abort()
+    return () => {
+      window.clearInterval(updatesTimer)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      controller.abort()
+    }
   }, [watchlist])
 
   const updatesLoading = watchlist.slice(0, 10).some(
@@ -264,10 +281,19 @@ const Watchlist = () => {
                     </div>
                     <div className="mt-4 flex flex-wrap items-end justify-between gap-3 rounded-xl bg-blue-50 p-3">
                       <div>
-                        <p className="text-xs font-semibold text-gray-500">Current price</p>
+                        <p className="text-xs font-semibold text-gray-500">Yahoo Finance quote · may be delayed</p>
                         <p className={`mt-1 font-bold ${movementClass}`}>
                           {quote ? formatPrice(quote.currentPrice) : quoteState.loading ? 'Loading…' : 'Unavailable'}
                         </p>
+                        {quote?.asOf && (
+                          <p className="mt-1 text-xs text-gray-500">
+                            Updated {new Intl.DateTimeFormat('en-IN', {
+                              hour: 'numeric',
+                              minute: '2-digit',
+                              timeZone: 'Asia/Kolkata',
+                            }).format(new Date(quote.asOf))} IST
+                          </p>
+                        )}
                       </div>
                       <div className="text-right">
                         <p className={`text-sm font-bold ${movementClass}`}>

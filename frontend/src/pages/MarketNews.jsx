@@ -197,8 +197,13 @@ const MarketNews = () => {
 
     loadFeed()
     const refreshTimer = window.setInterval(loadFeed, 300000)
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') loadFeed()
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     return () => {
       window.clearInterval(refreshTimer)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
       controller.abort()
     }
   }, [articleId, watchlistKey])

@@ -28,6 +28,7 @@ import { groupAnnouncementsByStock, prioritizeAnnouncements } from '../marketAnn
 import { formatPrice, formatVolume, useMarketQuotes } from '../marketQuotes'
 
 const MARKET_REFRESH_INTERVAL_MS = 60000
+const SLOW_REFRESH_INTERVAL_MS = 5 * 60 * 1000
 const DASHBOARD_ANNOUNCEMENT_COUNT = 20
 const WATCHLIST_KEY = 'stock-intelligence-watchlist'
 const SECTOR_INDEX_NAMES = {
@@ -184,36 +185,47 @@ const Dashboard = () => {
         })
     }
 
-    load('/api/market/intraday', setMarket, setMarketError, setMarketLoading)
-    load('/api/market/indices', (data) => setIndices(data.indices || []), setIndicesError, setIndicesLoading)
-    load('/api/market/institutional-flows', setInstitutionalFlows, setInstitutionalFlowsError, setInstitutionalFlowsLoading)
-    load('/api/market/news', setNewsFeed, setNewsError, setNewsLoading, (data) =>
-      Array.isArray(data.market) && Array.isArray(data.watchlist)
-    )
-    load('/api/market/orders', setOrderFeed, setOrdersError, setOrdersLoading)
-    load('/api/market/announcements', setAnnouncementFeed, setAnnouncementsError, setAnnouncementsLoading)
+    let refreshCount = 0
+    let lastSlowRefreshAt = Date.now()
+    const loadLiveMarketData = (refreshQuotes = true) => {
+      setNextRefreshAt(Date.now() + MARKET_REFRESH_INTERVAL_MS)
+      if (refreshQuotes) setMarketRefreshSignal((signal) => signal + 1)
+      load('/api/market/intraday', setMarket, setMarketError, setMarketLoading)
+      load('/api/market/indices', (data) => setIndices(data.indices || []), setIndicesError, setIndicesLoading)
+      load('/api/market/institutional-flows', setInstitutionalFlows, setInstitutionalFlowsError, setInstitutionalFlowsLoading)
+    }
+    const loadSlowMarketData = () => {
+      lastSlowRefreshAt = Date.now()
+      load('/api/market/news', setNewsFeed, setNewsError, setNewsLoading, (data) =>
+        Array.isArray(data.market) && Array.isArray(data.watchlist)
+      )
+      load('/api/market/orders', setOrderFeed, setOrdersError, setOrdersLoading)
+      load('/api/market/announcements', setAnnouncementFeed, setAnnouncementsError, setAnnouncementsLoading)
+    }
+
+    loadLiveMarketData(false)
+    loadSlowMarketData()
     load('/api/market/institutional-holdings', setHoldings, setHoldingsError, setHoldingsLoading)
     load('/api/market/sectors', setSectorData, setSectorsError)
 
-    let refreshCount = 0
     const refreshTimer = window.setInterval(() => {
-      setNextRefreshAt(Date.now() + MARKET_REFRESH_INTERVAL_MS)
-      setMarketRefreshSignal((signal) => signal + 1)
-      load('/api/market/intraday', setMarket, setMarketError)
-      load('/api/market/indices', (data) => setIndices(data.indices || []), setIndicesError)
-      load('/api/market/institutional-flows', setInstitutionalFlows, setInstitutionalFlowsError)
+      loadLiveMarketData(false)
       refreshCount += 1
       if (refreshCount % 5 === 0) {
-        load('/api/market/orders', setOrderFeed, setOrdersError)
-        load('/api/market/announcements', setAnnouncementFeed, setAnnouncementsError)
-        load('/api/market/news', setNewsFeed, setNewsError, setNewsLoading, (data) =>
-          Array.isArray(data.market) && Array.isArray(data.watchlist)
-        )
+        loadSlowMarketData()
       }
     }, MARKET_REFRESH_INTERVAL_MS)
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        loadLiveMarketData()
+        if (Date.now() - lastSlowRefreshAt >= SLOW_REFRESH_INTERVAL_MS) loadSlowMarketData()
+      }
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
 
     return () => {
       window.clearInterval(refreshTimer)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
       controller.abort()
     }
   }, [refreshKey])
@@ -380,6 +392,24 @@ const Dashboard = () => {
     )
   ).values()].slice(0, 30)
   const breadthQuotes = useMarketQuotes(trackedStocks.map((stock) => stock.symbol), marketRefreshSignal)
+  const trackedSymbolSet = new Set(trackedStocks.map((stock) => stock.symbol))
+  const additionalWatchlistSymbols = watchlist
+    .slice(0, 6)
+    .filter((symbol) => !trackedSymbolSet.has(symbol))
+  const additionalWatchlistQuotes = useMarketQuotes(additionalWatchlistSymbols, marketRefreshSignal)
+  const watchlistStocks = watchlist.slice(0, 6).map((symbol) => {
+    const code = symbol.replace(/\.NS$/, '')
+    return {
+      symbol,
+      code,
+      name: stockNames.get(symbol) || code,
+      quote: breadthQuotes.quotes[symbol] || additionalWatchlistQuotes.quotes[symbol],
+    }
+  })
+  const watchlistQuoteErrors = { ...breadthQuotes.errors, ...additionalWatchlistQuotes.errors }
+  const unavailableWatchlistSymbols = watchlistStocks
+    .filter((stock) => watchlistQuoteErrors[stock.symbol])
+    .map((stock) => stock.code)
   const trackedQuoteRows = trackedStocks
     .map((stock) => ({ ...stock, quote: breadthQuotes.quotes[stock.symbol] }))
     .filter((stock) => stock.quote && Number.isFinite(Number(stock.quote.changePercent)))
@@ -491,13 +521,13 @@ const Dashboard = () => {
           <p className="dashboard-eyebrow"><span className="dashboard-eyebrow-dot" /> NSE · BSE MARKET PULSE</p>
           <h1>Market overview</h1>
           <p className="dashboard-subtitle">
-            The numbers and news moving Indian markets today. Public data, no account or broker connection needed.
+            Indian market prices refresh automatically from public NSE, BSE, and Yahoo Finance feeds. Quote timing may vary by provider.
           </p>
           <p className="dashboard-date"><CalendarDays size={15} /> {marketDateLabel} · India
           </p>
         </div>
         <div className="dashboard-heading-actions">
-          <span className="dashboard-refresh-note" title="Market data refreshes automatically">
+          <span className="dashboard-refresh-note" title="Public market feeds refresh automatically; providers may delay quotes">
             Refresh in <strong>{formatCountdown(secondsUntilRefresh)}</strong>
           </span>
           <button type="button" onClick={refresh} className="dashboard-refresh-button">
@@ -573,11 +603,14 @@ const Dashboard = () => {
               <h2>FII / DII flows</h2>
               <p>Latest reported NSE cash-market session · ₹ crore</p>
             </div>
-            {institutionalFlows?.sourceUrl && (
-              <a className="dashboard-icon-link" href={institutionalFlows.sourceUrl} target="_blank" rel="noreferrer" aria-label="View NSE FII and DII flow source">
-                <ExternalLink size={16} />
-              </a>
-            )}
+            <div className="flex items-center gap-2">
+              <Link to="/flows" className="dashboard-text-link">Full tracker <ArrowRight size={15} /></Link>
+              {institutionalFlows?.sourceUrl && (
+                <a className="dashboard-icon-link" href={institutionalFlows.sourceUrl} target="_blank" rel="noreferrer" aria-label="View NSE FII and DII flow source">
+                  <ExternalLink size={16} />
+                </a>
+              )}
+            </div>
           </div>
           {institutionalFlowsLoading ? (
             <MarketLoader compact label="Loading institutional flows…" />
@@ -658,6 +691,67 @@ const Dashboard = () => {
           {renderMovers('Top Gainers', market?.gainers, 'up', gainerSearch, setGainerSearch)}
           {renderMovers('Top Losers', market?.losers, 'down', loserSearch, setLoserSearch)}
         </div>
+      </section>
+
+      <section className="dashboard-card dashboard-watchlist-panel">
+        <div className="dashboard-section-title">
+          <div>
+            <p className="dashboard-card-kicker"><BookmarkPlus size={15} /> YOUR MARKET</p>
+            <h2>Watchlist pulse</h2>
+            <p>Saved stocks with their latest available quotes.</p>
+          </div>
+          <Link to="/watchlist" className="dashboard-text-link">Manage watchlist <ArrowRight size={15} /></Link>
+        </div>
+        {watchlistError && <p role="alert" className="dashboard-error">{watchlistError}</p>}
+        {watchlistStocks.length === 0 ? (
+          <div className="dashboard-watchlist-empty">
+            <span className="dashboard-watchlist-empty-icon"><BookmarkPlus size={20} /></span>
+            <div>
+              <strong>Your watchlist is ready to build</strong>
+              <p>Save a stock from the movers or research page to keep its latest quote here.</p>
+            </div>
+            <Link to="/watchlist" className="dashboard-watchlist-cta">Find stocks <ArrowRight size={14} /></Link>
+          </div>
+        ) : (
+          <>
+            {(additionalWatchlistQuotes.error || unavailableWatchlistSymbols.length > 0) && (
+              <p role="alert" className="dashboard-error">
+                {additionalWatchlistQuotes.error || `Quotes unavailable for ${unavailableWatchlistSymbols.join(', ')}.`}
+              </p>
+            )}
+            <div className="dashboard-watchlist-grid">
+              {watchlistStocks.map(({ symbol, code, name, quote }) => {
+                const change = Number(quote?.changePercent)
+                const hasChange = Number.isFinite(change)
+                return (
+                  <Link to={`/research/${symbol}`} className="dashboard-watchlist-row" key={symbol}>
+                    <span className="dashboard-watchlist-mark">{code.slice(0, 2)}</span>
+                    <span className="dashboard-watchlist-name">
+                      <strong>{name}</strong>
+                      <small>{code} · NSE</small>
+                    </span>
+                    <span className="dashboard-watchlist-value">
+                      <strong>{quote ? formatPrice(quote.currentPrice) : '—'}</strong>
+                      <small>{quote?.asOf
+                        ? formatMarketDateTime(quote.asOf)
+                        : watchlistQuoteErrors[symbol] || breadthQuotes.error || additionalWatchlistQuotes.error
+                          ? 'Quote unavailable'
+                          : 'Fetching quote…'}</small>
+                    </span>
+                    <span className={`dashboard-watchlist-change ${!hasChange ? 'is-muted' : change >= 0 ? 'is-positive' : 'is-negative'}`}>
+                      {hasChange
+                        ? <>{change >= 0 ? <ArrowUpRight size={15} /> : <ArrowDownRight size={15} />}{formatPercent(change)}</>
+                        : '—'}
+                    </span>
+                  </Link>
+                )
+              })}
+            </div>
+            {watchlist.length > watchlistStocks.length && (
+              <p className="dashboard-footnote">Showing 6 of {watchlist.length} saved stocks.</p>
+            )}
+          </>
+        )}
       </section>
 
       <section className="dashboard-card market-map-panel">

@@ -10,6 +10,7 @@ import {
   FileText,
   Filter,
   LayoutDashboard,
+  Landmark,
   MessageCircle,
   Moon,
   Newspaper,
@@ -26,6 +27,7 @@ const MarketAnnouncements = lazy(() => import('./pages/MarketAnnouncements'))
 const Scanner = lazy(() => import('./pages/Scanner'))
 const MarketNews = lazy(() => import('./pages/MarketNews'))
 const AskMe = lazy(() => import('./pages/AskMe'))
+const InstitutionalFlows = lazy(() => import('./pages/InstitutionalFlows'))
 
 const NAV_GROUPS = [
   {
@@ -38,6 +40,7 @@ const NAV_GROUPS = [
     label: 'Market activity',
     items: [
       { to: '/scanner', label: 'Stock screener', mobileLabel: 'Screener', Icon: Filter },
+      { to: '/flows', label: 'FII / DII tracker', mobileLabel: 'Flows', Icon: Landmark },
       { to: '/news', label: 'Market news', mobileLabel: 'News', Icon: Newspaper },
       { to: '/announcements', label: 'Company filings', mobileLabel: 'Filings', Icon: FileText },
     ],
@@ -200,6 +203,7 @@ const AppShell = () => {
               <Route path="/watchlist" element={<Watchlist />} />
               <Route path="/announcements" element={<MarketAnnouncements />} />
               <Route path="/scanner" element={<Scanner />} />
+              <Route path="/flows" element={<InstitutionalFlows />} />
               <Route path="/ask" element={<AskMe />} />
               <Route path="/news" element={<MarketNews />} />
               <Route path="/news/:articleId" element={<MarketNews />} />

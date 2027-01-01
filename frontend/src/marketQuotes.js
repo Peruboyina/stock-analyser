@@ -57,35 +57,44 @@ export const useMarketQuotes = (requestedSymbols = [], refreshSignal) => {
           marketOpen: Boolean(data.marketOpen),
           asOf: data.asOf || null,
         })
-        if (refreshSignal === undefined) {
-          const refreshSeconds = Number(data.refreshAfterSeconds)
-          const delay = Number.isFinite(refreshSeconds) && refreshSeconds > 0
-            ? refreshSeconds * 1000
-            : 60000
-          timer = window.setTimeout(loadQuotes, delay)
-        }
+        const refreshSeconds = Number(data.refreshAfterSeconds)
+        const delay = Number.isFinite(refreshSeconds) && refreshSeconds > 0
+          ? refreshSeconds * 1000
+          : 60000
+        timer = window.setTimeout(loadQuotes, delay)
       } catch (error) {
         if (!axios.isCancel(error)) {
-          setQuoteState({
-            symbolsKey,
-            quotes: {},
-            errors: {},
+          setQuoteState((previous) => ({
+            ...(previous.symbolsKey === symbolsKey
+              ? previous
+              : {
+                  symbolsKey,
+                  quotes: {},
+                  errors: {},
+                  marketOpen: false,
+                  asOf: null,
+                }),
             error: error.response?.data?.detail || error.message || 'Unable to load current stock quotes.',
             loading: false,
-            marketOpen: false,
-            asOf: null,
-          })
-          if (refreshSignal === undefined) {
-            timer = window.setTimeout(loadQuotes, 60000)
-          }
+          }))
+          timer = window.setTimeout(loadQuotes, 60000)
         }
       } finally {
         requestInFlight = false
       }
     }
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && refreshSignal === undefined) {
+        window.clearTimeout(timer)
+        loadQuotes()
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     loadQuotes()
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
       controller.abort()
       window.clearTimeout(timer)
     }

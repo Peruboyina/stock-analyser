@@ -35,23 +35,37 @@ const MarketAnnouncements = () => {
 
   useEffect(() => {
     const controller = new AbortController()
-    axios.get(`${API_BASE_URL}/api/market/announcements`, { signal: controller.signal })
-      .then(({ data }) => {
+    let requestInFlight = false
+    const loadAnnouncements = async () => {
+      if (requestInFlight || controller.signal.aborted) return
+      requestInFlight = true
+      try {
+        const { data } = await axios.get(`${API_BASE_URL}/api/market/announcements`, { signal: controller.signal })
         if (!Array.isArray(data.items)) {
           throw new Error('The NSE announcements feed returned an unexpected response.')
         }
         setFeed(data)
         setError('')
-      })
-      .catch((requestError) => {
+      } catch (requestError) {
         if (!axios.isCancel(requestError)) {
           setError(requestError.response?.data?.detail || requestError.message || 'Unable to load NSE announcements.')
         }
-      })
-      .finally(() => {
+      } finally {
+        requestInFlight = false
         if (!controller.signal.aborted) setLoading(false)
-      })
-    return () => controller.abort()
+      }
+    }
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') loadAnnouncements()
+    }
+    loadAnnouncements()
+    const refreshTimer = window.setInterval(loadAnnouncements, 300000)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      window.clearInterval(refreshTimer)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      controller.abort()
+    }
   }, [])
 
   const announcements = useMemo(() => {

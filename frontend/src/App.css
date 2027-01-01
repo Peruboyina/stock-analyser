@@ -1,4 +1,7 @@
 .app-shell {
+  width: 100%;
+  min-width: 0;
+  overflow-x: clip;
   background: #f4f7fb;
   color: #172235;
 }
@@ -7,11 +10,11 @@
   flex-direction: column;
   overflow-y: auto;
   z-index: 30;
-  width: 252px;
-  border-right: 1px solid #192438;
+  width: 256px;
+  border-right: 1px solid #1e2b40;
   background:
-    radial-gradient(ellipse at 12% 0%, rgb(37 99 235 / 13%), transparent 38%),
-    #0d1628;
+    radial-gradient(ellipse at 8% 0%, rgb(63 110 219 / 17%), transparent 34%),
+    linear-gradient(180deg, #0d1728 0%, #0a1321 100%);
 }
 
 .app-brand {
@@ -21,8 +24,8 @@
 
 .app-brand > div {
   border-radius: 11px;
-  background: linear-gradient(145deg, #4384ff, #2854cc);
-  box-shadow: 0 7px 18px rgb(37 99 235 / 27%);
+  background: linear-gradient(145deg, #4f86ff, #275acb);
+  box-shadow: 0 7px 20px rgb(45 99 214 / 30%);
 }
 
 .app-brand > span {
@@ -44,7 +47,7 @@
 
 .app-nav-caption {
   margin: 0 0 8px 10px;
-  color: #66748b;
+  color: #7787a0;
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.15em;
@@ -63,14 +66,14 @@
 
 .app-nav-link {
   display: flex;
-  min-height: 42px;
+  min-height: 44px;
   align-items: center;
   gap: 11px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: 11px;
   padding: 0 12px;
   color: #9ba8ba;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 650;
   transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
 }
@@ -90,10 +93,10 @@
 }
 
 .app-nav-link.is-active {
-  border-color: rgb(91 141 255 / 17%);
-  background: linear-gradient(100deg, rgb(42 91 189 / 25%), rgb(42 91 189 / 8%));
+  border-color: rgb(105 151 255 / 21%);
+  background: linear-gradient(100deg, rgb(47 91 173 / 34%), rgb(35 61 105 / 15%));
   color: #fff;
-  box-shadow: inset 3px 0 #4e84fa;
+  box-shadow: inset 3px 0 #71a0ff;
 }
 
 .app-nav-link.is-active svg {
@@ -105,8 +108,8 @@
 }
 
 .app-sidebar-note {
-  border: 1px solid #26344a;
-  background: linear-gradient(145deg, #18253b, #111d30);
+  border: 1px solid #293952;
+  background: linear-gradient(145deg, #16253a, #101c2d);
 }
 
 .app-topbar {
@@ -114,11 +117,11 @@
   grid-template-columns: minmax(190px, 1fr) minmax(230px, 360px) auto;
   align-items: center;
   gap: 22px;
-  min-height: 74px;
+  min-height: 72px;
   padding: 0 clamp(18px, 2.5vw, 36px);
-  border-bottom: 1px solid #e8edf4;
-  background: rgb(255 255 255 / 92%);
-  box-shadow: 0 4px 18px rgb(20 35 58 / 3%);
+  border-bottom: 1px solid #e4eaf2;
+  background: rgb(255 255 255 / 95%);
+  box-shadow: 0 6px 24px rgb(20 35 58 / 5%);
   backdrop-filter: blur(16px);
 }
 
@@ -137,7 +140,7 @@
   flex: 0 0 auto;
   place-items: center;
   border: 1px solid #e5eaf1;
-  border-radius: 10px;
+  border-radius: 11px;
   background: transparent;
   color: #68768a;
 }
@@ -177,8 +180,8 @@
   align-items: center;
   gap: 9px;
   border: 1px solid #e4eaf2;
-  border-radius: 11px;
-  background: #f7f9fc;
+  border-radius: 12px;
+  background: #f5f7fb;
   padding: 0 6px 0 12px;
   color: #8290a3;
 }
@@ -236,8 +239,8 @@
   gap: 5px;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
-  border-bottom: 1px solid #e8edf4;
-  background: #fff;
+  border-bottom: 1px solid #e4eaf2;
+  background: rgb(255 255 255 / 96%);
   padding: 7px 14px;
   scrollbar-width: none;
 }
@@ -268,9 +271,9 @@
 }
 
 .app-mobile-link.is-active {
-  border-color: #dce7f7;
+  border-color: #d6e3f6;
   background: #edf4ff;
-  color: #2f5f9f;
+  color: #2457a6;
 }
 
 .app-main {
@@ -289,14 +292,15 @@
 
 html[data-theme="dark"] .app-shell {
   background:
-    radial-gradient(ellipse at 50% -20%, rgb(28 64 112 / 13%), transparent 48%),
-    #09111e;
+    radial-gradient(ellipse at 54% -25%, rgb(36 72 132 / 12%), transparent 46%),
+    #0a111d;
   color: #e7edf6;
 }
 
 html[data-theme="dark"] .app-topbar {
   border-color: #202d40;
-  background: rgb(12 21 35 / 96%);
+  background: rgb(12 20 33 / 96%);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 16%);
 }
 
 html[data-theme="dark"] .app-back-button,
@@ -318,7 +322,7 @@ html[data-theme="dark"] .app-topbar-context strong {
 
 html[data-theme="dark"] .app-mobile-nav {
   border-color: #202d40;
-  background: #0c1523;
+  background: rgb(12 20 33 / 96%);
 }
 
 html[data-theme="dark"] .app-symbol-search {
@@ -361,7 +365,7 @@ html[data-theme="dark"] .app-mobile-link.is-active {
   }
 
   .app-main {
-    padding: 18px 14px 32px;
+    padding: 17px 14px 30px;
   }
 
   .app-topbar {

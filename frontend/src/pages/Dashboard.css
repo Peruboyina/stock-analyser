@@ -1667,3 +1667,363 @@ html[data-theme="dark"] .market-heatmap-tile {
     flex-direction: column;
   }
 }
+
+.dashboard-page {
+  gap: 24px;
+  --dash-border: #e3e9f2;
+  --dash-panel-soft: #f6f8fc;
+}
+
+.dashboard-heading {
+  position: relative;
+  overflow: hidden;
+  align-items: center;
+  border: 1px solid #e2e9f3;
+  border-radius: 20px;
+  background:
+    radial-gradient(ellipse at 94% 4%, rgb(65 119 223 / 10%), transparent 31%),
+    linear-gradient(120deg, #fff 0%, #f9fbff 100%);
+  padding: 24px 26px;
+  box-shadow: 0 12px 32px rgb(31 54 90 / 5%);
+}
+
+.dashboard-heading h1 {
+  font-size: clamp(29px, 3vw, 37px);
+  letter-spacing: -0.05em;
+}
+
+.dashboard-subtitle {
+  max-width: 720px;
+  font-size: 13px;
+}
+
+.dashboard-eyebrow,
+.dashboard-card-kicker {
+  font-size: 10px;
+  letter-spacing: 0.13em;
+}
+
+.dashboard-date {
+  margin-top: 12px;
+  font-size: 11px;
+}
+
+.market-index-heading h2,
+.dashboard-card-heading h2,
+.market-section-heading h2,
+.dashboard-section-title h2 {
+  letter-spacing: -0.035em;
+}
+
+.market-stat-card,
+.dashboard-card {
+  border-radius: 18px;
+  box-shadow: 0 8px 25px rgb(22 40 67 / 5%);
+}
+
+.market-stat-card {
+  flex-basis: clamp(160px, 16vw, 190px);
+  padding: 14px 15px 12px;
+}
+
+.market-stat-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.market-index-heading > span,
+.dashboard-source-pill {
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-card {
+  padding: 22px;
+}
+
+.dashboard-card-heading h2 {
+  font-size: 18px;
+}
+
+.dashboard-card-heading p:not(.dashboard-card-kicker) {
+  font-size: 12px;
+}
+
+.market-section-heading h2,
+.dashboard-section-title h2 {
+  font-size: 21px;
+}
+
+.market-section-heading > div > p:last-child,
+.dashboard-section-title > div > p:last-child {
+  font-size: 12px;
+}
+
+.mover-card {
+  padding: 20px 22px 15px;
+}
+
+.mover-row {
+  min-height: 59px;
+}
+
+.dashboard-refresh-button,
+.app-theme-button,
+.dashboard-icon-link {
+  transition: transform 150ms ease, background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.dashboard-refresh-button:hover,
+.app-theme-button:hover {
+  transform: translateY(-1px);
+}
+
+.dashboard-watchlist-panel {
+  padding: 22px;
+}
+
+.dashboard-watchlist-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 17px;
+}
+
+.dashboard-watchlist-row {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--dash-border);
+  border-radius: 13px;
+  background: var(--dash-panel-soft);
+  padding: 12px;
+  transition: border-color 150ms ease, background 150ms ease, transform 150ms ease;
+}
+
+.dashboard-watchlist-row:hover {
+  transform: translateY(-1px);
+  border-color: #b9cceb;
+  background: #fff;
+}
+
+.dashboard-watchlist-mark {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid #dce7f5;
+  border-radius: 11px;
+  background: #eaf1fb;
+  color: #466995;
+  font-size: 11px;
+  font-weight: 850;
+}
+
+.dashboard-watchlist-name,
+.dashboard-watchlist-value {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.dashboard-watchlist-name strong,
+.dashboard-watchlist-value strong {
+  overflow: hidden;
+  color: var(--dash-ink);
+  font-size: 11px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-watchlist-name small,
+.dashboard-watchlist-value small {
+  overflow: hidden;
+  color: var(--dash-muted);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-watchlist-value {
+  justify-items: end;
+  text-align: right;
+}
+
+.dashboard-watchlist-change {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  grid-column: 2 / -1;
+  color: var(--dash-muted);
+  font-size: 10px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-watchlist-change.is-positive {
+  color: var(--dash-green);
+}
+
+.dashboard-watchlist-change.is-negative {
+  color: var(--dash-red);
+}
+
+.dashboard-watchlist-change.is-muted {
+  justify-self: end;
+}
+
+.dashboard-watchlist-empty {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 16px;
+  border: 1px dashed #cbd7e7;
+  border-radius: 15px;
+  background: var(--dash-panel-soft);
+  padding: 17px;
+}
+
+.dashboard-watchlist-empty-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 13px;
+  background: #e8effa;
+  color: #4c6e9d;
+}
+
+.dashboard-watchlist-empty strong {
+  color: var(--dash-ink);
+  font-size: 12px;
+}
+
+.dashboard-watchlist-empty p {
+  margin: 4px 0 0;
+  color: var(--dash-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.dashboard-watchlist-cta {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--dash-blue);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+html[data-theme="dark"] .dashboard-heading {
+  border-color: #25364d;
+  background:
+    radial-gradient(ellipse at 94% 4%, rgb(77 127 219 / 12%), transparent 32%),
+    linear-gradient(120deg, #111d2c 0%, #101a29 100%);
+  box-shadow: 0 14px 34px rgb(0 0 0 / 16%);
+}
+
+html[data-theme="dark"] .dashboard-page {
+  --dash-border: #26374d;
+  --dash-panel-soft: #121f30;
+}
+
+html[data-theme="dark"] .dashboard-card,
+html[data-theme="dark"] .market-stat-card {
+  box-shadow: 0 10px 30px rgb(0 0 0 / 18%);
+}
+
+html[data-theme="dark"] .dashboard-watchlist-row {
+  border-color: var(--dash-border);
+  background: #121f30;
+}
+
+html[data-theme="dark"] .dashboard-watchlist-row:hover {
+  border-color: #3a5272;
+  background: #17263a;
+}
+
+html[data-theme="dark"] .dashboard-watchlist-mark,
+html[data-theme="dark"] .dashboard-watchlist-empty-icon {
+  border-color: #2c405b;
+  background: #1a2b42;
+  color: #abc4eb;
+}
+
+html[data-theme="dark"] .dashboard-watchlist-empty {
+  border-color: #334760;
+  background: #121f30;
+}
+
+@media (max-width: 900px) {
+  .dashboard-watchlist-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 639px) {
+  .dashboard-heading {
+    align-items: flex-start;
+    padding: 19px 17px;
+  }
+
+  .dashboard-page {
+    gap: 18px;
+  }
+
+  .dashboard-card,
+  .dashboard-watchlist-panel {
+    padding: 17px;
+  }
+
+  .dashboard-watchlist-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+  }
+
+  .dashboard-watchlist-row {
+    grid-template-columns: 32px minmax(0, 1fr) minmax(68px, auto);
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .dashboard-watchlist-change {
+    grid-column: 3;
+    grid-row: 2;
+  }
+
+  .dashboard-watchlist-empty {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 13px;
+  }
+
+  .dashboard-watchlist-empty > div {
+    flex: 1 1 calc(100% - 54px);
+  }
+
+  .dashboard-watchlist-cta {
+    margin-left: 52px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-refresh-button,
+  .app-theme-button,
+  .dashboard-icon-link,
+  .dashboard-watchlist-row {
+    transition: none;
+  }
+
+  .dashboard-refresh-button:hover,
+  .app-theme-button:hover,
+  .dashboard-watchlist-row:hover {
+    transform: none;
+  }
+}

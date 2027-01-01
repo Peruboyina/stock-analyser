@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import axios from 'axios'
 import { CandlestickSeries, createChart } from 'lightweight-charts'
@@ -28,7 +28,28 @@ const StockResearch = ({ theme }) => {
   const [watchlistAddedSymbol, setWatchlistAddedSymbol] = useState(null)
   const [watchlistError, setWatchlistError] = useState('')
   const chartContainerRef = useRef(null)
+  const candlestickSeriesRef = useRef(null)
   const quoteState = useMarketQuotes(data?.symbol ? [data.symbol] : [])
+  const liveQuote = quoteState.quotes[data?.symbol]
+  const chartData = useMemo(() => {
+    if (!data?.chartData?.length || !liveQuote?.asOf) return data?.chartData || []
+
+    const latestCandle = data.chartData[data.chartData.length - 1]
+    if (latestCandle.date !== liveQuote.asOf.slice(0, 10)) return data.chartData
+
+    const livePrice = Number(liveQuote.currentPrice)
+    if (!Number.isFinite(livePrice)) return data.chartData
+
+    return [
+      ...data.chartData.slice(0, -1),
+      {
+        ...latestCandle,
+        high: Math.max(latestCandle.high, livePrice),
+        low: Math.min(latestCandle.low, livePrice),
+        close: livePrice,
+      },
+    ]
+  }, [data, liveQuote])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -48,6 +69,7 @@ const StockResearch = ({ theme }) => {
   useEffect(() => {
     const requestedSymbol = symbol || 'RELIANCE.NS'
     const controller = new AbortController()
+    let updateRequestInFlight = false
 
     axios.get(`${API_BASE_URL}/api/stock/${encodeURIComponent(requestedSymbol)}`, { signal: controller.signal })
       .then(res => {
@@ -65,13 +87,20 @@ const StockResearch = ({ theme }) => {
         if (!controller.signal.aborted) setLoading(false)
       })
 
-    axios.get(`${API_BASE_URL}/api/stock/${encodeURIComponent(requestedSymbol)}/updates`, { signal: controller.signal })
-      .then(({ data: result }) => setUpdatesState({
-        symbol: requestedSymbol,
-        items: result.items || [],
-        error: '',
-      }))
-      .catch((error) => {
+    const loadUpdates = async () => {
+      if (updateRequestInFlight || controller.signal.aborted) return
+      updateRequestInFlight = true
+      try {
+        const { data: result } = await axios.get(
+          `${API_BASE_URL}/api/stock/${encodeURIComponent(requestedSymbol)}/updates`,
+          { signal: controller.signal }
+        )
+        setUpdatesState({
+          symbol: requestedSymbol,
+          items: result.items || [],
+          error: '',
+        })
+      } catch (error) {
         if (!axios.isCancel(error)) {
           setUpdatesState({
             symbol: requestedSymbol,
@@ -79,9 +108,22 @@ const StockResearch = ({ theme }) => {
             error: error.response?.data?.detail || 'Unable to load NSE company announcements.',
           })
         }
-      })
+      } finally {
+        updateRequestInFlight = false
+      }
+    }
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') loadUpdates()
+    }
+    loadUpdates()
+    const updatesTimer = window.setInterval(loadUpdates, 300000)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
 
-    return () => controller.abort()
+    return () => {
+      window.clearInterval(updatesTimer)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      controller.abort()
+    }
   }, [symbol])
 
   useEffect(() => {
@@ -94,13 +136,14 @@ const StockResearch = ({ theme }) => {
       layout: { background: { color: chartColors.background }, textColor: chartColors.text },
       grid: { vertLines: { color: chartColors.grid }, horzLines: { color: chartColors.grid } },
       width: chartContainerRef.current.clientWidth,
-      height: 400,
+      height: chartContainerRef.current.clientHeight,
     })
 
     const candlestickSeries = chart.addSeries(CandlestickSeries, {
       upColor: '#22c55e', downColor: '#ef4444', borderVisible: false,
       wickUpColor: '#22c55e', wickDownColor: '#ef4444'
     })
+    candlestickSeriesRef.current = candlestickSeries
 
     const formattedData = data.chartData.map(d => ({
       time: d.date,
@@ -113,8 +156,32 @@ const StockResearch = ({ theme }) => {
     candlestickSeries.setData(formattedData)
     chart.timeScale().fitContent()
 
-    return () => chart.remove()
+    const resizeChart = () => {
+      if (!chartContainerRef.current) return
+      chart.applyOptions({
+        width: chartContainerRef.current.clientWidth,
+        height: chartContainerRef.current.clientHeight,
+      })
+    }
+    window.addEventListener('resize', resizeChart)
+
+    return () => {
+      window.removeEventListener('resize', resizeChart)
+      candlestickSeriesRef.current = null
+      chart.remove()
+    }
   }, [data, theme])
+
+  useEffect(() => {
+    if (!candlestickSeriesRef.current) return
+    candlestickSeriesRef.current.setData(chartData.map((candle) => ({
+      time: candle.date,
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close,
+    })))
+  }, [chartData, theme])
 
   const normalizedQuery = searchQuery.trim().toLowerCase()
   const searchMatches = normalizedQuery
@@ -167,12 +234,33 @@ const StockResearch = ({ theme }) => {
   }
   if (!data) return <div className="rounded-2xl bg-white p-8 text-center text-red-600">{loadError || 'Failed to load stock data.'}</div>
 
-  const liveQuote = quoteState.quotes[data.symbol]
   const currentPrice = liveQuote?.currentPrice ?? data.currentPrice
   const currentChangePct = liveQuote?.changePercent ?? data.priceChangePct
   const currentChange = liveQuote?.previousClose !== null && liveQuote?.previousClose !== undefined
     ? currentPrice - liveQuote.previousClose
     : data.priceChange
+  const sma50 = liveQuote?.sma50 ?? data.technicals.sma50
+  const sma200 = liveQuote?.sma200 ?? data.technicals.sma200
+  const volumeRatio = liveQuote?.volumeRatio ?? data.technicals.volumeRatio
+  const liveRecommendation = currentPrice > sma50
+    && currentPrice > sma200
+    && data.technicals.rsi14 >= 45
+    && data.technicals.rsi14 <= 70
+    ? {
+        signal: 'Buy',
+        reason: 'The latest available price is above its 50- and 200-day averages, with daily RSI in the selected range.',
+      }
+    : currentPrice < sma50
+        && currentPrice < sma200
+        && data.technicals.rsi14 < 45
+      ? {
+          signal: 'Sell',
+          reason: 'The latest available price is below its 50- and 200-day averages and daily RSI indicates weak momentum.',
+        }
+      : {
+          signal: 'Wait',
+          reason: 'The latest available price and daily momentum do not align for a clear directional signal.',
+        }
   const movementClass = priceChangeClass(currentChangePct)
   const numericChange = Number(currentChange)
   const numericChangePct = Number(currentChangePct)
@@ -185,9 +273,9 @@ const StockResearch = ({ theme }) => {
     ? `${numericChangePct > 0 ? '+' : ''}${numericChangePct.toFixed(2)}%`
     : '—'
   const stockUpdates = updatesState.symbol === data.symbol ? updatesState : { items: [], error: '' }
-  const recommendationClass = data.recommendation?.signal === 'Buy'
+  const recommendationClass = liveRecommendation.signal === 'Buy'
     ? 'bg-green-50 text-green-700'
-    : data.recommendation?.signal === 'Sell'
+    : liveRecommendation.signal === 'Sell'
       ? 'bg-red-50 text-red-700'
       : 'bg-amber-50 text-amber-700'
 
@@ -268,7 +356,11 @@ const StockResearch = ({ theme }) => {
           </div>
           <p className="mt-1 text-xs text-gray-500">
             {liveQuote
-              ? `Quote updated ${new Date(liveQuote.asOf).toLocaleTimeString('en-IN')}`
+              ? `Yahoo Finance quote · ${new Intl.DateTimeFormat('en-IN', {
+                  hour: 'numeric',
+                  minute: '2-digit',
+                  timeZone: 'Asia/Kolkata',
+                }).format(new Date(liveQuote.asOf))} IST · may be delayed`
               : quoteState.loading
                 ? 'Fetching current quote…'
                 : 'Showing latest available daily quote'}
@@ -303,7 +395,10 @@ const StockResearch = ({ theme }) => {
           {/* Price Chart */}
           <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-6">
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-              <h3 className="font-bold text-gray-800 flex items-center"><Activity size={18} className="mr-2 text-blue-600"/> Price History (6 Months)</h3>
+              <div>
+                <h3 className="font-bold text-gray-800 flex items-center"><Activity size={18} className="mr-2 text-blue-600"/> Price History (6 Months)</h3>
+                <p className="mt-1 text-xs text-gray-500">Daily candles · current session follows the latest available quote</p>
+              </div>
               <div className="flex gap-2">
                 <button className="px-3 py-1 text-xs font-bold bg-blue-50 text-blue-600 rounded">1D</button>
                 <button className="px-3 py-1 text-xs font-bold text-gray-400 hover:bg-gray-50 rounded">1W</button>
@@ -311,12 +406,15 @@ const StockResearch = ({ theme }) => {
                 <button className="px-3 py-1 text-xs font-bold text-gray-400 hover:bg-gray-50 rounded">6M</button>
               </div>
             </div>
-            <div ref={chartContainerRef} className="w-full"></div>
+            <div ref={chartContainerRef} className="w-full" style={{ height: 'clamp(260px, 55vw, 400px)' }}></div>
           </div>
 
           {/* Technical Indicators */}
           <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-6">
             <h3 className="font-bold text-gray-800 mb-6 flex items-center"><BarChart2 size={18} className="mr-2 text-blue-600"/> Technical Indicators</h3>
+            <p className="mb-4 text-xs leading-5 text-gray-500">
+              Price and volume refresh with the latest available quote. Moving averages, RSI, and company financials use historical provider data.
+            </p>
             <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
               <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 text-center">
                 <p className="text-xs text-gray-500 mb-1">SMA (20)</p>
@@ -324,11 +422,11 @@ const StockResearch = ({ theme }) => {
               </div>
               <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 text-center">
                 <p className="text-xs text-gray-500 mb-1">SMA (50)</p>
-                <p className="font-bold text-gray-800">₹{data.technicals.sma50}</p>
+                <p className="font-bold text-gray-800">₹{sma50}</p>
               </div>
               <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 text-center">
                 <p className="text-xs text-gray-500 mb-1">SMA (200)</p>
-                <p className="font-bold text-gray-800">₹{data.technicals.sma200}</p>
+                <p className="font-bold text-gray-800">₹{sma200}</p>
               </div>
               <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 text-center">
                 <p className="text-xs text-gray-500 mb-1">RSI (14)</p>
@@ -336,7 +434,7 @@ const StockResearch = ({ theme }) => {
               </div>
               <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 text-center">
                 <p className="text-xs text-gray-500 mb-1">Volume Ratio</p>
-                <p className={`font-bold ${data.technicals.volumeRatio > 2 ? 'text-green-600' : 'text-gray-800'}`}>{data.technicals.volumeRatio}x</p>
+                <p className={`font-bold ${volumeRatio > 2 ? 'text-green-600' : 'text-gray-800'}`}>{volumeRatio}x</p>
               </div>
             </div>
           </div>
@@ -392,10 +490,13 @@ const StockResearch = ({ theme }) => {
                 <div className="absolute text-3xl font-black text-gray-900">{data.scores.overall}</div>
               </div>
               <p className={`mt-4 rounded-full px-4 py-1 text-sm font-bold uppercase tracking-widest ${recommendationClass}`}>
-                {data.recommendation?.signal || 'Wait'}
+                {liveRecommendation.signal}
               </p>
               <p className="mt-3 max-w-xs text-center text-sm text-gray-600">
-                {data.recommendation?.reason}
+                {liveRecommendation.reason}
+              </p>
+              <p className="mt-2 max-w-xs text-center text-xs text-gray-500">
+                Directional rule using the latest available quote and historical technicals; not investment advice.
               </p>
             </div>
             <div className="space-y-4 mt-6">
@@ -422,8 +523,8 @@ const StockResearch = ({ theme }) => {
           <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-6">
             <h3 className="font-bold text-gray-800 mb-4 flex items-center"><Activity size={18} className="mr-2 text-blue-600"/> Buy / Sell / Wait</h3>
             <div className={`rounded-xl p-4 ${recommendationClass}`}>
-              <p className="text-lg font-extrabold">{data.recommendation?.signal || 'Wait'}</p>
-              <p className="mt-1 text-sm leading-6">{data.recommendation?.reason}</p>
+              <p className="text-lg font-extrabold">{liveRecommendation.signal}</p>
+              <p className="mt-1 text-sm leading-6">{liveRecommendation.reason}</p>
             </div>
             <div className="mt-4 flex items-start gap-3 rounded-xl border border-amber-100 bg-amber-50 p-4">
               <AlertCircle size={19} className="mt-0.5 shrink-0 text-amber-600" />
