@@ -2027,3 +2027,44 @@ html[data-theme="dark"] .dashboard-watchlist-empty {
     transform: none;
   }
 }
+
+.dashboard-page {
+  --dash-panel: var(--ui-surface);
+  --dash-panel-soft: var(--ui-surface-muted);
+  --dash-border: var(--ui-border);
+  --dash-ink: var(--ui-ink);
+  --dash-muted: var(--ui-muted);
+}
+
+.dashboard-heading {
+  border-color: var(--ui-border);
+  border-radius: 16px;
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow);
+}
+
+.dashboard-card,
+.market-stat-card,
+.dashboard-page > section:not(.market-stat-grid):not(.market-flow-grid):not(.market-movers-grid) {
+  border-color: var(--ui-border);
+  border-radius: 15px;
+  background: var(--ui-surface);
+  box-shadow: 0 4px 18px rgb(20 35 58 / 4%);
+}
+
+html[data-theme="dark"] .dashboard-page {
+  --dash-panel: var(--ui-surface);
+  --dash-panel-soft: var(--ui-surface-muted);
+  --dash-border: var(--ui-border);
+  --dash-ink: var(--ui-ink);
+  --dash-muted: var(--ui-muted);
+}
+
+html[data-theme="dark"] .dashboard-heading,
+html[data-theme="dark"] .dashboard-card,
+html[data-theme="dark"] .market-stat-card,
+html[data-theme="dark"] .dashboard-page > section:not(.market-stat-grid):not(.market-flow-grid):not(.market-movers-grid) {
+  border-color: var(--ui-border);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow);
+}

@@ -2,8 +2,8 @@
   width: 100%;
   min-width: 0;
   overflow-x: clip;
-  background: #f4f7fb;
-  color: #172235;
+  background: var(--ui-page);
+  color: var(--ui-ink);
 }
 
 .app-sidebar {
@@ -11,10 +11,9 @@
   overflow-y: auto;
   z-index: 30;
   width: 256px;
-  border-right: 1px solid #1e2b40;
-  background:
-    radial-gradient(ellipse at 8% 0%, rgb(63 110 219 / 17%), transparent 34%),
-    linear-gradient(180deg, #0d1728 0%, #0a1321 100%);
+  border-right: 1px solid var(--ui-border);
+  background: var(--ui-sidebar);
+  box-shadow: 4px 0 20px rgb(20 35 58 / 3%);
 }
 
 .app-brand {
@@ -39,7 +38,7 @@
 }
 
 .app-brand small {
-  color: #8b9bb4;
+  color: var(--ui-sidebar-muted);
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.2em;
@@ -47,7 +46,7 @@
 
 .app-nav-caption {
   margin: 0 0 8px 10px;
-  color: #7787a0;
+  color: var(--ui-sidebar-muted);
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.15em;
@@ -72,7 +71,7 @@
   border: 1px solid transparent;
   border-radius: 11px;
   padding: 0 12px;
-  color: #9ba8ba;
+  color: var(--ui-sidebar-ink);
   font-size: 12.5px;
   font-weight: 650;
   transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
@@ -80,27 +79,27 @@
 
 .app-nav-link svg {
   flex: 0 0 auto;
-  color: #72839b;
+  color: var(--ui-sidebar-muted);
 }
 
 .app-nav-link:hover {
-  background: #142136;
-  color: #fff;
+  background: var(--ui-surface-muted);
+  color: var(--ui-ink);
 }
 
 .app-nav-link:hover svg {
-  color: #9fc0ff;
+  color: var(--ui-accent);
 }
 
 .app-nav-link.is-active {
-  border-color: rgb(105 151 255 / 21%);
-  background: linear-gradient(100deg, rgb(47 91 173 / 34%), rgb(35 61 105 / 15%));
-  color: #fff;
-  box-shadow: inset 3px 0 #71a0ff;
+  border-color: color-mix(in srgb, var(--ui-accent) 18%, transparent);
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent);
+  box-shadow: inset 3px 0 var(--ui-accent);
 }
 
 .app-nav-link.is-active svg {
-  color: #83aaff;
+  color: var(--ui-accent);
 }
 
 .app-sidebar-footer {
@@ -108,8 +107,17 @@
 }
 
 .app-sidebar-note {
-  border: 1px solid #293952;
-  background: linear-gradient(145deg, #16253a, #101c2d);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface-muted);
+}
+
+.app-sidebar-note-kicker,
+.app-sidebar-note-copy {
+  color: var(--ui-muted);
+}
+
+.app-sidebar-note-title {
+  color: var(--ui-ink);
 }
 
 .app-topbar {
@@ -119,10 +127,10 @@
   gap: 22px;
   min-height: 72px;
   padding: 0 clamp(18px, 2.5vw, 36px);
-  border-bottom: 1px solid #e4eaf2;
-  background: rgb(255 255 255 / 95%);
-  box-shadow: 0 6px 24px rgb(20 35 58 / 5%);
-  backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--ui-border);
+  background: color-mix(in srgb, var(--ui-surface) 96%, transparent);
+  box-shadow: 0 4px 18px rgb(20 35 58 / 4%);
+  backdrop-filter: blur(12px);
 }
 
 .app-topbar-context {
@@ -139,16 +147,18 @@
   height: 38px;
   flex: 0 0 auto;
   place-items: center;
-  border: 1px solid #e5eaf1;
-  border-radius: 11px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
   background: transparent;
-  color: #68768a;
+  color: var(--ui-muted);
+  transition: background 160ms ease, color 160ms ease, border-color 160ms ease, transform 160ms ease;
 }
 
 .app-back-button:hover,
 .app-theme-button:hover {
-  background: #f2f5fa;
-  color: #172235;
+  background: var(--ui-surface-muted);
+  color: var(--ui-ink);
+  transform: translateY(-1px);
 }
 
 .app-topbar-context > div {
@@ -158,7 +168,7 @@
 }
 
 .app-topbar-kicker {
-  color: #8793a5;
+  color: var(--ui-subtle);
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 0.14em;
@@ -166,7 +176,7 @@
 
 .app-topbar-context strong {
   overflow: hidden;
-  color: #1b2a40;
+  color: var(--ui-ink);
   font-size: 13px;
   font-weight: 750;
   text-overflow: ellipsis;
@@ -179,16 +189,16 @@
   height: 40px;
   align-items: center;
   gap: 9px;
-  border: 1px solid #e4eaf2;
-  border-radius: 12px;
-  background: #f5f7fb;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  background: var(--ui-surface-muted);
   padding: 0 6px 0 12px;
-  color: #8290a3;
+  color: var(--ui-subtle);
 }
 
 .app-symbol-search:focus-within {
-  border-color: #7da6ed;
-  box-shadow: 0 0 0 3px rgb(66 123 221 / 10%);
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-accent) 14%, transparent);
 }
 
 .app-symbol-search input {
@@ -197,12 +207,12 @@
   border: 0;
   outline: 0;
   background: transparent;
-  color: #1b2a40;
+  color: var(--ui-ink);
   font-size: 12px;
 }
 
 .app-symbol-search input::placeholder {
-  color: #8a97a9;
+  color: var(--ui-subtle);
 }
 
 .app-symbol-search button {
@@ -212,13 +222,15 @@
   flex: 0 0 auto;
   place-items: center;
   border: 0;
-  border-radius: 8px;
-  background: #e8effb;
-  color: #3568b8;
+  border-radius: 7px;
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent);
+  transition: background 160ms ease, transform 160ms ease;
 }
 
 .app-symbol-search button:hover {
-  background: #dce8fb;
+  background: color-mix(in srgb, var(--ui-accent) 14%, var(--ui-surface));
+  transform: translateX(1px);
 }
 
 .app-topbar-actions {
@@ -229,7 +241,7 @@
 }
 
 .app-data-label {
-  color: #8793a5;
+  color: var(--ui-subtle);
 }
 
 .app-mobile-nav {
@@ -239,8 +251,8 @@
   gap: 5px;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
-  border-bottom: 1px solid #e4eaf2;
-  background: rgb(255 255 255 / 96%);
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-surface);
   padding: 7px 14px;
   scrollbar-width: none;
 }
@@ -257,23 +269,24 @@
   justify-content: center;
   gap: 7px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: 8px;
   padding: 0 12px;
-  color: #68768a;
+  color: var(--ui-muted);
   font-size: 11px;
   font-weight: 700;
   white-space: nowrap;
+  transition: background 160ms ease, color 160ms ease, border-color 160ms ease;
 }
 
 .app-mobile-link:hover {
-  background: #f4f7fb;
-  color: #263a56;
+  background: var(--ui-surface-muted);
+  color: var(--ui-ink);
 }
 
 .app-mobile-link.is-active {
-  border-color: #d6e3f6;
-  background: #edf4ff;
-  color: #2457a6;
+  border-color: color-mix(in srgb, var(--ui-accent) 22%, transparent);
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent);
 }
 
 .app-main {
@@ -291,72 +304,81 @@
 }
 
 html[data-theme="dark"] .app-shell {
-  background:
-    radial-gradient(ellipse at 54% -25%, rgb(36 72 132 / 12%), transparent 46%),
-    #0a111d;
-  color: #e7edf6;
+  background: var(--ui-page);
+  color: var(--ui-ink);
 }
 
 html[data-theme="dark"] .app-topbar {
-  border-color: #202d40;
-  background: rgb(12 20 33 / 96%);
-  box-shadow: 0 8px 28px rgb(0 0 0 / 16%);
+  border-color: var(--ui-border);
+  background: color-mix(in srgb, var(--ui-surface) 96%, transparent);
+  box-shadow: var(--ui-shadow);
+}
+
+html[data-theme="dark"] .app-sidebar {
+  border-color: var(--ui-border);
+  background: var(--ui-sidebar);
+  box-shadow: 4px 0 24px rgb(0 0 0 / 12%);
 }
 
 html[data-theme="dark"] .app-back-button,
 html[data-theme="dark"] .app-theme-button {
-  border-color: #2a384c;
-  background: #111c2b;
-  color: #aab6c8;
+  border-color: var(--ui-border);
+  background: var(--ui-surface);
+  color: var(--ui-muted);
 }
 
 html[data-theme="dark"] .app-back-button:hover,
 html[data-theme="dark"] .app-theme-button:hover {
-  background: #1b2940;
-  color: #fff;
+  background: var(--ui-surface-muted);
+  color: var(--ui-ink);
 }
 
 html[data-theme="dark"] .app-topbar-context strong {
-  color: #e2eaf5;
+  color: var(--ui-ink);
 }
 
 html[data-theme="dark"] .app-mobile-nav {
-  border-color: #202d40;
-  background: rgb(12 20 33 / 96%);
+  border-color: var(--ui-border);
+  background: var(--ui-surface);
 }
 
 html[data-theme="dark"] .app-symbol-search {
-  border-color: #2a384c;
-  background: #101b2a;
-  color: #9aabc1;
+  border-color: var(--ui-border);
+  background: var(--ui-surface-muted);
+  color: var(--ui-muted);
 }
 
 html[data-theme="dark"] .app-symbol-search input {
-  color: #e2eaf5;
+  color: var(--ui-ink);
 }
 
 html[data-theme="dark"] .app-symbol-search button {
-  background: #1a2e4b;
-  color: #a9c9ff;
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent);
 }
 
 html[data-theme="dark"] .app-symbol-search button:hover {
-  background: #223b60;
+  background: color-mix(in srgb, var(--ui-accent) 16%, var(--ui-surface));
 }
 
 html[data-theme="dark"] .app-mobile-link {
-  color: #9aaac0;
+  color: var(--ui-muted);
 }
 
 html[data-theme="dark"] .app-mobile-link:hover {
-  background: #142136;
-  color: #e7edf6;
+  background: var(--ui-surface-muted);
+  color: var(--ui-ink);
 }
 
 html[data-theme="dark"] .app-mobile-link.is-active {
-  border-color: #284267;
-  background: #162844;
-  color: #a9c9ff;
+  border-color: color-mix(in srgb, var(--ui-accent) 24%, transparent);
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent);
+}
+
+html[data-theme="dark"] .app-sidebar-note {
+  border-color: var(--ui-border);
+  background: var(--ui-surface);
 }
 
 @media (max-width: 639px) {
@@ -418,8 +440,53 @@ html[data-theme="dark"] .app-mobile-link.is-active {
   }
 }
 
+@keyframes app-page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.app-main > * {
+  animation: app-page-enter 220ms ease-out both;
+}
+
+.app-main .dashboard-card,
+.app-main .market-stat-card {
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+@media (hover: hover) {
+  .app-main .dashboard-card:hover,
+  .app-main .market-stat-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--ui-shadow);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .app-nav-link {
+  .app-main > *,
+  .app-nav-link,
+  .app-back-button,
+  .app-theme-button,
+  .app-symbol-search button,
+  .app-mobile-link,
+  .app-main .dashboard-card,
+  .app-main .market-stat-card {
+    animation: none;
     transition: none;
+  }
+
+  .app-back-button:hover,
+  .app-theme-button:hover,
+  .app-symbol-search button:hover,
+  .app-main .dashboard-card:hover,
+  .app-main .market-stat-card:hover {
+    transform: none;
   }
 }

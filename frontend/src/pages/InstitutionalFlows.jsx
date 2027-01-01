@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import axios from 'axios'
 import {
+  Activity,
   ArrowDownRight,
   ArrowUpRight,
   ExternalLink,
@@ -10,8 +11,50 @@ import {
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { API_BASE_URL } from '../api'
+import { formatPrice, formatVolume, useMarketQuotes } from '../marketQuotes'
 
 const REFRESH_INTERVAL_MS = 5 * 60 * 1000
+const ELEVATED_VOLUME_RATIO = 1.5
+
+const ACTIVITY_GUIDE = [
+  {
+    title: 'Retail activity is not identified',
+    description: 'Public exchange data does not reveal how many individual retail investors bought or sold a stock. Price, volume and delivery can only suggest pressure; they cannot identify who traded.',
+    sources: [
+      { label: 'NSE price and volume', url: 'https://www.nseindia.com/market-data/price-volume-data' },
+      { label: 'NSE cash-segment reports', url: 'https://data.nseindia.com/cash-segment' },
+    ],
+  },
+  {
+    title: 'Bulk and block deals',
+    description: 'Disclosures can show a client, side, quantity and price when reported. They are not a complete record of large investors’ trades.',
+    sources: [
+      { label: 'NSE bulk deals', url: 'https://www.nseindia.com/market-data/bulk-deals' },
+      { label: 'NSE block deals', url: 'https://www.nseindia.com/market-data/block-deal-watch' },
+    ],
+  },
+  {
+    title: 'FII / DII flows',
+    description: 'Daily gross and net figures show aggregate cash-market activity across the market, not a stock-by-stock breakdown.',
+    sources: [
+      { label: 'NSE FII / DII report', url: 'https://www.nseindia.com/reports/fii-dii' },
+    ],
+  },
+  {
+    title: 'Promoter activity',
+    description: 'Compare quarterly shareholding and review insider-trading, SAST and pledge disclosures. A holding change alone does not explain why it changed.',
+    sources: [
+      { label: 'NSE corporate filings', url: 'https://www.nseindia.com/companies-listing/corporate-filings-application' },
+    ],
+  },
+  {
+    title: 'Unusual volume',
+    description: 'Compare a stock’s volume with its own history. Rising price with higher volume can indicate buying interest; falling price with higher volume can indicate selling pressure, but neither identifies the trader.',
+    sources: [
+      { label: 'NSE volume gainers', url: 'https://www.nseindia.com/market-data/volume-gainers-spurts' },
+    ],
+  },
+]
 
 const formatCrores = (value) => {
   if (value === null || value === undefined || value === '') return '—'
@@ -187,6 +230,177 @@ const FlowSnapshot = ({ flows, loading, error }) => {
   )
 }
 
+const MarketPressure = () => {
+  const [query, setQuery] = useState('RELIANCE')
+  const [symbol, setSymbol] = useState('RELIANCE.NS')
+  const [validationError, setValidationError] = useState('')
+  const quoteState = useMarketQuotes([symbol])
+  const quote = quoteState.quotes[symbol]
+  const quoteError = quoteState.errors[symbol] || quoteState.error
+
+  const handleSubmit = (event) => {
+    event.preventDefault()
+    const normalizedSymbol = query.trim().toUpperCase().replace(/\.NS$/, '')
+    if (!/^[A-Z0-9&_-]{1,20}$/.test(normalizedSymbol)) {
+      setValidationError('Enter a valid NSE symbol, such as RELIANCE.')
+      return
+    }
+
+    setValidationError('')
+    setSymbol(`${normalizedSymbol}.NS`)
+  }
+
+  const change = Number(quote?.changePercent)
+  const hasChange = quote?.changePercent !== null
+    && quote?.changePercent !== undefined
+    && Number.isFinite(change)
+  const volumeRatio = Number(quote?.volumeRatio)
+  const hasVolumeRatio = quote?.volumeRatio !== null
+    && quote?.volumeRatio !== undefined
+    && Number.isFinite(volumeRatio)
+  const elevatedVolume = hasVolumeRatio && volumeRatio >= ELEVATED_VOLUME_RATIO
+  const signal = !hasChange
+    ? 'Price-change data is unavailable.'
+    : change > 0 && elevatedVolume
+      ? 'Higher price with elevated volume'
+      : change < 0 && elevatedVolume
+        ? 'Lower price with elevated volume'
+        : change > 0
+          ? 'Price is higher; volume is not elevated'
+          : change < 0
+            ? 'Price is lower; volume is not elevated'
+            : 'Price is near the previous close'
+  const signalTone = hasChange && change > 0
+    ? 'border-emerald-100 bg-emerald-50 text-emerald-800'
+    : hasChange && change < 0
+      ? 'border-rose-100 bg-rose-50 text-rose-800'
+      : 'border-blue-100 bg-blue-50 text-blue-800'
+
+  return (
+    <section className="space-y-4" aria-labelledby="market-pressure-heading">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-500">Price and volume estimate</p>
+          <h2 id="market-pressure-heading" className="mt-1 text-xl font-bold text-gray-900">Buying / selling pressure</h2>
+          <p className="mt-1 text-sm text-gray-500">A quote-based signal for one NSE-listed stock.</p>
+        </div>
+        <form onSubmit={handleSubmit} className="flex w-full gap-2 sm:w-auto">
+          <label className="sr-only" htmlFor="pressure-symbol">NSE stock symbol</label>
+          <input
+            id="pressure-symbol"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            aria-describedby={validationError ? 'pressure-symbol-error' : undefined}
+            placeholder="e.g. RELIANCE"
+            autoComplete="off"
+            className="min-h-10 min-w-0 flex-1 rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-none focus:border-blue-500 sm:w-48 sm:flex-none"
+          />
+          <button
+            type="submit"
+            className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700"
+          >
+            <Search size={15} />
+            Check stock
+          </button>
+        </form>
+      </div>
+
+      {validationError && (
+        <p id="pressure-symbol-error" role="alert" className="text-sm text-rose-700">{validationError}</p>
+      )}
+      {quoteError && (
+        <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+          Latest quote unavailable for {symbol.replace(/\.NS$/, '')}. {quoteError}
+        </p>
+      )}
+      {!quote && !quoteError && (
+        <LoadingPanel label={`Loading latest quote for ${symbol.replace(/\.NS$/, '')}…`} />
+      )}
+      {quote && (
+        <article className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm sm:p-6">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+            <div>
+              <p className="text-sm font-semibold text-gray-500">{symbol.replace(/\.NS$/, '')} · latest available quote</p>
+              <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <p className="text-2xl font-bold text-gray-900">{formatPrice(quote.price)}</p>
+                <p className={`text-sm font-semibold ${
+                  hasChange && change > 0 ? 'text-emerald-600' : hasChange && change < 0 ? 'text-rose-600' : 'text-gray-500'
+                }`}>
+                  {hasChange ? `${change > 0 ? '+' : ''}${change.toFixed(2)}%` : 'Change unavailable'}
+                </p>
+              </div>
+            </div>
+            <div className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-sm font-semibold ${signalTone}`}>
+              <Activity size={17} className="mt-0.5 shrink-0" />
+              <span>{signal}</span>
+            </div>
+          </div>
+
+          <div className="mt-5 grid gap-3 sm:grid-cols-3">
+            <div className="rounded-xl bg-gray-50 p-4">
+              <p className="text-xs font-medium text-gray-500">Session volume</p>
+              <p className="mt-1 font-bold text-gray-900">{formatVolume(quote.volume)} shares</p>
+            </div>
+            <div className="rounded-xl bg-gray-50 p-4">
+              <p className="text-xs font-medium text-gray-500">20-day average volume</p>
+              <p className="mt-1 font-bold text-gray-900">{formatVolume(quote.averageVolume20)} shares</p>
+            </div>
+            <div className="rounded-xl bg-gray-50 p-4">
+              <p className="text-xs font-medium text-gray-500">Volume vs. average</p>
+              <p className="mt-1 font-bold text-gray-900">{hasVolumeRatio ? `${volumeRatio.toFixed(2)}×` : 'Unavailable'}</p>
+            </div>
+          </div>
+
+          <p className="mt-4 rounded-xl bg-blue-50 p-3 text-xs leading-5 text-blue-900">
+            {hasVolumeRatio
+              ? `Elevated volume means at least ${ELEVATED_VOLUME_RATIO.toFixed(1)}× the 20-day daily average. ${quoteState.marketOpen
+                ? 'Current-session volume is still accumulating, so compare it cautiously with full-session averages.'
+                : 'Volume is compared with the 20-day daily average for the latest reported session.'}`
+              : 'A 20-day volume comparison is not available for this quote.'}
+            {' '}This estimate does not include delivery quantity, market depth, or the identity of buyers and sellers.
+          </p>
+          <p className="mt-3 text-xs text-gray-500">
+            Source: {quote.source || 'Public quote feed'} · {quote.asOf ? `As of ${formatReportDate(quote.asOf)} ${new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }).format(new Date(quote.asOf))} IST` : 'Timestamp unavailable'} · May be delayed
+          </p>
+        </article>
+      )}
+    </section>
+  )
+}
+
+const ActivityGuide = () => (
+  <section className="space-y-4" aria-labelledby="activity-guide-heading">
+    <div>
+      <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-500">What public data can show</p>
+      <h2 id="activity-guide-heading" className="mt-1 text-xl font-bold text-gray-900">How to read buying and selling activity</h2>
+      <p className="mt-1 max-w-3xl text-sm leading-6 text-gray-500">
+        Use several signals together. No single report proves who is buying or predicts what a stock will do next.
+      </p>
+    </div>
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      {ACTIVITY_GUIDE.map(({ title, description, sources }) => (
+        <article key={title} className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+          <h3 className="font-bold text-gray-900">{title}</h3>
+          <p className="mt-2 text-sm leading-6 text-gray-500">{description}</p>
+          <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2">
+            {sources.map(({ label, url }) => (
+              <a
+                key={url}
+                href={url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700"
+              >
+                {label} <ExternalLink size={12} />
+              </a>
+            ))}
+          </div>
+        </article>
+      ))}
+    </div>
+  </section>
+)
+
 const LoadingPanel = ({ label }) => (
   <div className="rounded-2xl border border-gray-100 bg-white p-6 text-sm text-gray-500" role="status">
     {label}
@@ -314,6 +528,9 @@ const InstitutionalFlows = () => {
       )}
 
       <FlowSnapshot flows={flows} loading={flowsLoading} error={flowsError} />
+
+      <MarketPressure />
+      <ActivityGuide />
 
       <section className="space-y-4" aria-labelledby="ownership-heading">
         <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">

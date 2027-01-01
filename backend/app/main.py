@@ -1,7 +1,6 @@
 import csv
 import hashlib
 import io
-import json
 import logging
 import os
 import re
@@ -12,7 +11,7 @@ from datetime import date, datetime, time as datetime_time, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Any, Optional
 from urllib.parse import quote, urlencode, urlparse
 
 import requests
@@ -20,14 +19,13 @@ from bs4 import BeautifulSoup
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field
 import yfinance as yf
 import pandas as pd
 from math import isfinite
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
-app = FastAPI(title="Stock Intelligence AI API")
+app = FastAPI(title="Stock Intelligence API")
 logger = logging.getLogger(__name__)
 
 app.add_middleware(
@@ -99,16 +97,6 @@ NEWS_COMPANY_ALIASES = {
     "PAYTM.NS": ("PAYTM", "ONE 97 COMMUNICATIONS"),
     "MEDANTA.NS": ("MEDANTA", "GLOBAL HEALTH"),
 }
-
-
-class AskMeMessage(BaseModel):
-    role: Literal["user", "assistant"]
-    content: str = Field(min_length=1, max_length=4000)
-
-
-class AskMeRequest(BaseModel):
-    question: str = Field(min_length=2, max_length=2000)
-    history: list[AskMeMessage] = Field(default_factory=list)
 
 
 ORDER_DISCLOSURE_PATTERN = re.compile(
@@ -392,6 +380,7 @@ def _get_yahoo_market_quote(symbol: str) -> dict[str, Any]:
     indicators = result.get("indicators") or {}
     quote_history = (indicators.get("quote") or [{}])[0]
     timestamps = result.get("timestamp") or []
+    opens = quote_history.get("open") or []
     closes = quote_history.get("close") or []
     highs = quote_history.get("high") or []
     lows = quote_history.get("low") or []
@@ -436,6 +425,18 @@ def _get_yahoo_market_quote(symbol: str) -> dict[str, Any]:
         volume = valid_volumes[-1]
     if volume is None:
         volume = next((int(value) for value in reversed(volumes) if value is not None), None)
+    session_open = _finite_float(metadata.get("regularMarketOpen"))
+    if session_open is None:
+        session_open = next(
+            (value for value in (_finite_float(item) for item in reversed(opens)) if value is not None),
+            None,
+        )
+    session_high = _finite_float(metadata.get("regularMarketDayHigh"))
+    if session_high is None and valid_highs:
+        session_high = valid_highs[-1]
+    session_low = _finite_float(metadata.get("regularMarketDayLow"))
+    if session_low is None and valid_lows:
+        session_low = valid_lows[-1]
     average_volume_20 = (
         sum(valid_volumes[-20:]) / len(valid_volumes[-20:])
         if valid_volumes
@@ -475,6 +476,10 @@ def _get_yahoo_market_quote(symbol: str) -> dict[str, Any]:
         "currentPrice": round(current_price, 2),
         "previousClose": round(previous_close, 2) if previous_close is not None else None,
         "changePercent": round(change_percent, 2) if change_percent is not None else None,
+        "open": round(session_open, 2) if session_open is not None else None,
+        "high": round(session_high, 2) if session_high is not None else None,
+        "low": round(session_low, 2) if session_low is not None else None,
+        "close": round(current_price, 2),
         "volume": volume,
         "averageVolume20": round(average_volume_20, 2) if average_volume_20 is not None else None,
         "volumeRatio": round(volume_ratio, 2) if volume_ratio is not None else None,
@@ -494,6 +499,50 @@ def _get_yahoo_market_quote(symbol: str) -> dict[str, Any]:
             quote_data,
         )
     return quote_data
+
+
+def _get_stock_all_time_range(symbol: str) -> dict[str, float]:
+    cache_key = f"yahoo-all-time-range-{symbol}"
+    now = time.monotonic()
+    with DATA_CACHE_LOCK:
+        cached = DATA_CACHE.get(cache_key)
+        if cached and cached[0] > now:
+            return cached[1]
+
+    try:
+        history = yf.Ticker(symbol).history(
+            period="max",
+            interval="1mo",
+            auto_adjust=False,
+        )
+    except Exception as error:
+        logger.warning("Unable to load all-time price range for %s: %s", symbol, error)
+        raise HTTPException(
+            status_code=502,
+            detail=f"All-time price range is temporarily unavailable for {symbol}.",
+        ) from error
+
+    if not isinstance(history, pd.DataFrame) or history.empty:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Yahoo Finance has no all-time price range for {symbol}.",
+        )
+
+    highs = history["High"].dropna() if "High" in history else pd.Series(dtype=float)
+    lows = history["Low"].dropna() if "Low" in history else pd.Series(dtype=float)
+    if highs.empty or lows.empty:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Yahoo Finance returned an incomplete all-time price range for {symbol}.",
+        )
+
+    result = {
+        "allTimeHigh": round(float(highs.max()), 2),
+        "allTimeLow": round(float(lows.min()), 2),
+    }
+    with DATA_CACHE_LOCK:
+        DATA_CACHE[cache_key] = (time.monotonic() + 86400, result)
+    return result
 
 
 def _get_bse_sensex_quote() -> dict[str, Any]:
@@ -1073,116 +1122,9 @@ def _format_market_announcement(
     }
 
 
-def _get_ask_stock_matches(question: str) -> list[dict[str, str]]:
-    try:
-        listed_stocks = _get_nse_equities()
-    except HTTPException as error:
-        logger.warning("Unable to load NSE names for Ask Me context: %s", error.detail)
-        listed_stocks = POPULAR_STOCKS
-
-    question_upper = question.upper()
-    normalized_question = re.sub(r"[^A-Z0-9]+", " ", question_upper).strip()
-    first_token_counts: dict[str, int] = {}
-    for stock in listed_stocks:
-        first_token = re.sub(r"[^A-Z0-9]+", " ", stock["name"].upper()).split()
-        if first_token and len(first_token[0]) >= 5:
-            first_token_counts[first_token[0]] = first_token_counts.get(first_token[0], 0) + 1
-
-    exact_matches = []
-    name_matches = []
-    for stock in listed_stocks:
-        symbol = stock["symbol"].upper()
-        ticker = symbol.removesuffix(".NS").removesuffix(".BO")
-        if re.search(rf"(?<![A-Z0-9]){re.escape(ticker)}(?![A-Z0-9])", question_upper):
-            exact_matches.append(stock)
-            continue
-
-        aliases = set(NEWS_COMPANY_ALIASES.get(symbol, ()))
-        aliases.add(stock["name"].upper())
-        normalized_name = re.sub(
-            r"\b(?:LIMITED|LTD|CORPORATION|CORP|COMPANY|CO)\b",
-            " ",
-            stock["name"].upper(),
-        )
-        aliases.add(normalized_name)
-        first_token = re.sub(r"[^A-Z0-9]+", " ", stock["name"].upper()).split()
-        if first_token and first_token_counts.get(first_token[0]) == 1:
-            aliases.add(first_token[0])
-
-        if any(
-            re.search(rf"(?<![A-Z0-9]){re.escape(alias.strip())}(?![A-Z0-9])", question_upper)
-            for alias in aliases if alias.strip()
-        ):
-            name_matches.append(stock)
-
-    return (exact_matches + name_matches)[:3]
-
-
-def _get_ask_market_context(question: str) -> dict[str, Any]:
-    question_lower = question.lower()
-    market_terms = (
-        "market", "nifty", "sensex", "index", "indices", "gainer", "loser",
-        "price", "quote", "volume", "stock", "stocks", "share", "shares",
-        "company", "ticker", "nse", "bse",
-    )
-    known_symbol_mention = any(
-        re.search(rf"(?<![A-Z0-9]){re.escape(alias)}(?![A-Z0-9])", question.upper())
-        for aliases in NEWS_COMPANY_ALIASES.values()
-        for alias in aliases
-    )
-    ticker_only_query = len(question.split()) <= 2 and question.strip() == question.strip().upper()
-    if not any(term in question_lower for term in market_terms) and not known_symbol_mention and not ticker_only_query:
-        return {}
-
-    context: dict[str, Any] = {
-        "asOf": datetime.now(INDIA_TIMEZONE).isoformat(),
-        "scheduledMarketOpen": _is_indian_market_open(),
-    }
-    if any(term in question_lower for term in ("market", "nifty", "sensex", "index", "indices", "gainer", "loser")):
-        try:
-            context["indices"] = get_market_indices()["indices"][:8]
-        except HTTPException as error:
-            logger.warning("Unable to load index context for Ask Me: %s", error.detail)
-            context["indicesUnavailable"] = error.detail
-        try:
-            context["topGainers"] = _get_intraday_movers("gainers")["items"][:5]
-            context["topLosers"] = _get_intraday_movers("loosers")["items"][:5]
-        except HTTPException as error:
-            logger.warning("Unable to load intraday context for Ask Me: %s", error.detail)
-            context["intradayUnavailable"] = error.detail
-
-    if (
-        any(term in question_lower for term in ("price", "quote", "volume", "stock", "stocks", "share", "shares", "company", "ticker", "nse", "bse"))
-        or known_symbol_mention
-        or ticker_only_query
-    ):
-        matching_stocks = _get_ask_stock_matches(question)
-        quotes = []
-        with ThreadPoolExecutor(max_workers=4) as executor:
-            futures = {
-                executor.submit(_get_yahoo_market_quote, stock["symbol"]): stock
-                for stock in matching_stocks
-            }
-            for future, stock in futures.items():
-                try:
-                    quotes.append({
-                        "name": stock["name"],
-                        **future.result(),
-                    })
-                except HTTPException as error:
-                    logger.warning("Unable to load Ask Me quote for %s: %s", stock["symbol"], error.detail)
-                    quotes.append({
-                        "symbol": stock["symbol"],
-                        "name": stock["name"],
-                        "unavailable": error.detail,
-                    })
-        context["stocks"] = quotes
-    return context
-
-
 @app.get("/")
 def read_root():
-    return {"status": "online", "message": "AI-Powered NSE & BSE Stock Intelligence API"}
+    return {"status": "online", "message": "NSE & BSE Stock Intelligence API"}
 
 
 @app.get("/api/stocks")
@@ -1237,98 +1179,26 @@ def get_stock_quotes(symbols: list[str] = Query(default=[], max_length=30)):
     }
 
 
-@app.post("/api/ask")
-def ask_me(request: AskMeRequest):
-    api_key = os.getenv("OPENAI_API_KEY", "").strip()
-    if not api_key:
-        raise HTTPException(
-            status_code=503,
-            detail="Ask Me is not configured. Add OPENAI_API_KEY to backend/.env and restart the API.",
-        )
-    if len(request.history) > 12:
-        raise HTTPException(status_code=422, detail="Ask Me accepts at most 12 previous chat messages.")
-
-    model = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip()
-    base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/")
-    messages = [{
-        "role": "system",
-        "content": (
-            "You are Ask Me, the market assistant for a stock research platform focused on Indian equities. "
-            "Answer clearly and help explain financial concepts. Use supplied live market context only for "
-            "current facts; never invent a current price, volume, or market move. If data is missing or stale, "
-            "say so. Do not promise returns or provide personalized investment instructions. "
-            "Return a JSON object with exactly two string fields: answer (a useful conversational response) "
-            "and brief (a short plain-language summary of the user's query and its answer)."
-        ),
-    }]
-    messages.extend(
-        {"role": message.role, "content": message.content}
-        for message in request.history[-12:]
+@app.get("/api/market/calendar")
+def get_market_calendar(report_date: Optional[date] = Query(default=None, alias="date")):
+    now = datetime.now(INDIA_TIMEZONE)
+    target_date = report_date or now.date()
+    holidays = _get_nse_trading_holidays()
+    is_trading_day = _is_nse_trading_day(target_date, holidays)
+    market_open = (
+        target_date == now.date()
+        and is_trading_day
+        and MARKET_OPEN_TIME <= now.time() <= MARKET_CLOSE_TIME
     )
-    messages.append({
-        "role": "user",
-        "content": (
-            f"Current market context (JSON; may be empty): "
-            f"{json.dumps(_get_ask_market_context(request.question), ensure_ascii=True)}\n\n"
-            f"Question: {request.question.strip()}"
-        ),
-    })
-    try:
-        response = requests.post(
-            f"{base_url}/chat/completions",
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            json={
-                "model": model,
-                "messages": messages,
-                "temperature": 0.3,
-                "max_tokens": 700,
-                "response_format": {"type": "json_object"},
-            },
-            timeout=45,
-        )
-        response.raise_for_status()
-    except requests.Timeout as error:
-        logger.warning("Ask Me model request timed out.")
-        raise HTTPException(status_code=504, detail="Ask Me timed out. Please try again.") from error
-    except requests.HTTPError as error:
-        status_code = error.response.status_code if error.response is not None else 502
-        logger.warning("Ask Me model returned HTTP %s.", status_code)
-        if status_code in (401, 403):
-            detail = "The AI provider rejected the configured API key."
-        elif status_code == 429:
-            detail = "The AI provider rate limit was reached. Please try again shortly."
-        else:
-            detail = "The AI provider could not complete this request."
-        raise HTTPException(status_code=502, detail=detail) from error
-    except requests.RequestException as error:
-        logger.warning("Ask Me could not connect to the AI provider: %s", error)
-        raise HTTPException(status_code=502, detail="Ask Me could not connect to the AI provider.") from error
-
-    try:
-        provider_payload = response.json()
-        content = provider_payload["choices"][0]["message"]["content"]
-        answer_payload = json.loads(content)
-    except (ValueError, KeyError, IndexError, TypeError) as error:
-        raise HTTPException(
-            status_code=502,
-            detail="The AI provider returned an invalid Ask Me response.",
-        ) from error
-    if (
-        not isinstance(answer_payload, dict)
-        or not isinstance(answer_payload.get("answer"), str)
-        or not answer_payload["answer"].strip()
-        or not isinstance(answer_payload.get("brief"), str)
-        or not answer_payload["brief"].strip()
-    ):
-        raise HTTPException(
-            status_code=502,
-            detail="The AI provider returned an incomplete Ask Me response.",
-        )
     return {
-        "answer": answer_payload["answer"].strip(),
-        "brief": answer_payload["brief"].strip(),
-        "model": model,
-        "source": "OpenAI-compatible API",
+        "date": target_date.isoformat(),
+        "isTradingDay": is_trading_day,
+        "marketOpen": market_open,
+        "timezone": "Asia/Kolkata",
+        "marketOpenTime": MARKET_OPEN_TIME.strftime("%H:%M"),
+        "marketCloseTime": MARKET_CLOSE_TIME.strftime("%H:%M"),
+        "source": "NSE trading holiday calendar",
+        "checkedAt": now.isoformat(),
     }
 
 
@@ -1821,6 +1691,19 @@ def get_stock_updates(symbol: str):
         "sourceUrl": NSE_ANNOUNCEMENTS_PAGE,
         "items": _get_company_announcements(symbol),
     }
+
+
+@app.get("/api/stock/{symbol}/price-range")
+def get_stock_price_range(symbol: str):
+    normalized_symbol = symbol.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9&_-]{1,20}\.NS", normalized_symbol):
+        raise HTTPException(status_code=422, detail="Price range requires a valid NSE symbol ending in .NS.")
+    return {
+        "symbol": normalized_symbol,
+        **_get_stock_all_time_range(normalized_symbol),
+        "source": "Yahoo Finance monthly history",
+    }
+
 
 @app.get("/api/stock/{symbol}")
 def get_stock_detail(symbol: str):

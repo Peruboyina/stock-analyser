@@ -2,6 +2,19 @@
 
 :root {
   color-scheme: light;
+  --ui-page: #f5f7fb;
+  --ui-surface: #ffffff;
+  --ui-surface-muted: #f8fafc;
+  --ui-border: #e4eaf2;
+  --ui-ink: #172235;
+  --ui-muted: #66758a;
+  --ui-subtle: #8793a5;
+  --ui-accent: #3568c8;
+  --ui-accent-soft: #edf4ff;
+  --ui-sidebar: #ffffff;
+  --ui-sidebar-ink: #304158;
+  --ui-sidebar-muted: #8491a3;
+  --ui-shadow: 0 8px 24px rgb(20 35 58 / 5%);
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -11,13 +24,13 @@
 
 html {
   scroll-behavior: smooth;
-  background: #f3f6fb;
+  background: var(--ui-page);
 }
 
 body {
   margin: 0;
-  background: #f3f6fb;
-  color: #0f172a;
+  background: var(--ui-page);
+  color: var(--ui-ink);
 }
 
 ::selection {
@@ -36,12 +49,25 @@ body {
 
 html[data-theme="dark"] {
   color-scheme: dark;
-  background: #0b1220;
+  --ui-page: #0b1220;
+  --ui-surface: #101a29;
+  --ui-surface-muted: #131f30;
+  --ui-border: #253348;
+  --ui-ink: #e7edf6;
+  --ui-muted: #a0aec1;
+  --ui-subtle: #8798b0;
+  --ui-accent: #9fc0ff;
+  --ui-accent-soft: #162844;
+  --ui-sidebar: #0e1726;
+  --ui-sidebar-ink: #d3dceb;
+  --ui-sidebar-muted: #8798b0;
+  --ui-shadow: 0 10px 28px rgb(0 0 0 / 16%);
+  background: var(--ui-page);
 }
 
 html[data-theme="dark"] body {
-  background-color: #0b1220;
-  color: #e5e7eb;
+  background-color: var(--ui-page);
+  color: var(--ui-ink);
 }
 
 html[data-theme="dark"] .bg-white {

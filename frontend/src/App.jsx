@@ -7,11 +7,11 @@ import {
   ArrowLeft,
   ArrowRight,
   Bookmark,
+  ClipboardList,
   FileText,
   Filter,
   LayoutDashboard,
   Landmark,
-  MessageCircle,
   Moon,
   Newspaper,
   Search,
@@ -26,8 +26,9 @@ const Watchlist = lazy(() => import('./pages/Watchlist'))
 const MarketAnnouncements = lazy(() => import('./pages/MarketAnnouncements'))
 const Scanner = lazy(() => import('./pages/Scanner'))
 const MarketNews = lazy(() => import('./pages/MarketNews'))
-const AskMe = lazy(() => import('./pages/AskMe'))
+const TodayStory = lazy(() => import('./pages/TodayStory'))
 const InstitutionalFlows = lazy(() => import('./pages/InstitutionalFlows'))
+const Report = lazy(() => import('./pages/Report'))
 
 const NAV_GROUPS = [
   {
@@ -41,6 +42,7 @@ const NAV_GROUPS = [
     items: [
       { to: '/scanner', label: 'Stock screener', mobileLabel: 'Screener', Icon: Filter },
       { to: '/flows', label: 'FII / DII tracker', mobileLabel: 'Flows', Icon: Landmark },
+      { to: '/report', label: 'Daily report', mobileLabel: 'Report', Icon: ClipboardList },
       { to: '/news', label: 'Market news', mobileLabel: 'News', Icon: Newspaper },
       { to: '/announcements', label: 'Company filings', mobileLabel: 'Filings', Icon: FileText },
     ],
@@ -55,7 +57,7 @@ const NAV_GROUPS = [
   {
     label: 'Tools',
     items: [
-      { to: '/ask', label: 'AI assistant', mobileLabel: 'Ask AI', Icon: MessageCircle },
+      { to: '/today-story', label: 'Today Story', mobileLabel: 'Story', Icon: Activity },
     ],
   },
 ]
@@ -64,7 +66,7 @@ const AppShell = () => {
   const navigate = useNavigate()
   const location = useLocation()
   const [theme, setTheme] = useState(() => (
-    localStorage.getItem('stock-intelligence-theme') === 'light' ? 'light' : 'dark'
+    localStorage.getItem('stock-intelligence-theme') === 'dark' ? 'dark' : 'light'
   ))
   const [symbolSearch, setSymbolSearch] = useState('')
   const pageTitle = location.pathname.startsWith('/research')
@@ -95,10 +97,10 @@ const AppShell = () => {
   }
 
   return (
-    <div className="app-shell flex min-h-screen font-sans text-gray-900">
-      <aside className="app-sidebar fixed hidden h-full w-64 text-slate-300 lg:block">
+    <div className="app-shell flex min-h-screen font-sans">
+      <aside className="app-sidebar fixed hidden h-full w-64 lg:block">
         <div className="p-6">
-          <div className="app-brand mb-8 flex items-center gap-2 text-white">
+          <div className="app-brand mb-8 flex items-center gap-2">
             <div className="rounded-lg bg-blue-600 p-1.5">
               <TrendingUp size={24} className="text-white" />
             </div>
@@ -127,11 +129,11 @@ const AppShell = () => {
         </div>
         <div className="app-sidebar-footer p-6">
           <div className="app-sidebar-note rounded-2xl p-4">
-            <p className="mb-1 text-xs font-bold uppercase tracking-widest text-slate-500">Built for open access</p>
-            <p className="flex items-center gap-2 text-sm font-bold text-white">
+            <p className="app-sidebar-note-kicker mb-1 text-xs font-bold uppercase tracking-widest">Open market workspace</p>
+            <p className="app-sidebar-note-title flex items-center gap-2 text-sm font-bold">
               <Activity size={15} className="text-emerald-400" /> Public market data
             </p>
-            <p className="mt-2 text-xs text-slate-400">No sign-in or broker connection</p>
+            <p className="app-sidebar-note-copy mt-2 text-xs">No sign-in or broker connection</p>
           </div>
         </div>
       </aside>
@@ -204,7 +206,9 @@ const AppShell = () => {
               <Route path="/announcements" element={<MarketAnnouncements />} />
               <Route path="/scanner" element={<Scanner />} />
               <Route path="/flows" element={<InstitutionalFlows />} />
-              <Route path="/ask" element={<AskMe />} />
+              <Route path="/report" element={<Report />} />
+              <Route path="/today-story" element={<TodayStory />} />
+              <Route path="/ask" element={<Navigate to="/today-story" replace />} />
               <Route path="/news" element={<MarketNews />} />
               <Route path="/news/:articleId" element={<MarketNews />} />
               <Route path="*" element={<Navigate to="/" replace />} />

@@ -1,6 +1,7 @@
-import unittest
+import json
 import threading
 import time
+import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from unittest.mock import Mock, patch
@@ -59,6 +60,16 @@ class MarketDataTests(unittest.TestCase):
 
         self.assertEqual(window_start, datetime(2026, 1, 23, 15, 30, tzinfo=main.INDIA_TIMEZONE))
         self.assertEqual(window_end, now)
+
+    def test_market_calendar_excludes_weekends_and_exchange_holidays(self):
+        holiday = date(2027, 1, 4)
+        with patch.object(main, "_get_nse_trading_holidays", return_value={holiday}):
+            weekend = main.get_market_calendar(date(2027, 1, 2))
+            exchange_holiday = main.get_market_calendar(holiday)
+
+        self.assertFalse(weekend["isTradingDay"])
+        self.assertFalse(exchange_holiday["isTradingDay"])
+        self.assertFalse(weekend["marketOpen"])
 
     def test_announcement_format_includes_order_details_and_excludes_out_of_window(self):
         window_start = datetime(2026, 1, 23, 15, 30, tzinfo=main.INDIA_TIMEZONE)
@@ -154,6 +165,9 @@ class MarketDataTests(unittest.TestCase):
                         "regularMarketChangePercent": 1,
                         "chartPreviousClose": 1,
                         "regularMarketVolume": 100000,
+                        "regularMarketOpen": 202,
+                        "regularMarketDayHigh": 208,
+                        "regularMarketDayLow": 198,
                         "regularMarketTime": now,
                     },
                     "timestamp": timestamps,
@@ -178,10 +192,44 @@ class MarketDataTests(unittest.TestCase):
 
         self.assertEqual(quote["yearHigh"], 207)
         self.assertEqual(quote["yearLow"], -1)
+        self.assertEqual(quote["open"], 202)
+        self.assertEqual(quote["high"], 208)
+        self.assertEqual(quote["low"], 198)
+        self.assertEqual(quote["close"], 205)
         self.assertEqual(quote["sma50"], 180.5)
         self.assertEqual(quote["sma200"], 105.5)
         self.assertEqual(quote["averageVolume20"], 19550)
         self.assertEqual(quote["volumeRatio"], 5.12)
+
+    def test_all_time_price_range_uses_and_caches_monthly_history(self):
+        ticker = Mock()
+        ticker.history.return_value = main.pd.DataFrame({
+            "High": [20.0, 35.5, 29.0],
+            "Low": [10.0, 18.0, 12.5],
+        })
+
+        with (
+            patch.object(main.yf, "Ticker", return_value=ticker) as ticker_factory,
+            patch.dict(main.DATA_CACHE, {}, clear=True),
+        ):
+            first_result = main._get_stock_all_time_range("RANGETEST.NS")
+            second_result = main._get_stock_all_time_range("RANGETEST.NS")
+
+        self.assertEqual(first_result, {"allTimeHigh": 35.5, "allTimeLow": 10.0})
+        self.assertEqual(second_result, first_result)
+        ticker_factory.assert_called_once_with("RANGETEST.NS")
+        ticker.history.assert_called_once_with(
+            period="max",
+            interval="1mo",
+            auto_adjust=False,
+        )
+
+    def test_stock_price_range_requires_nse_symbol(self):
+        with patch.object(main, "_get_stock_all_time_range") as get_range:
+            with self.assertRaises(main.HTTPException):
+                main.get_stock_price_range("INVALID")
+
+        get_range.assert_not_called()
 
     def test_stale_stock_quotes_are_not_returned_as_current(self):
         stale_quote = {
@@ -223,7 +271,7 @@ class MarketDataTests(unittest.TestCase):
 
         self.assertEqual(result["currentPrice"], 11.5)
         self.assertEqual(len(result["chartData"]), 2)
-        main.json.dumps(result, allow_nan=False)
+        json.dumps(result, allow_nan=False)
 
     def test_stock_quotes_keep_slow_refresh_when_market_is_closed(self):
         with patch.object(main, "_is_indian_market_open", return_value=False):
